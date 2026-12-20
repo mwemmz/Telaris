@@ -51,7 +51,7 @@ function thumb(p) {
 async function boot() {
   const { needsSetup } = await api("/api/admin/state");
   if (needsSetup) return showAuth(true);
-  try { await api("/api/admin/me"); await loadAll(); showApp(); } catch { /* showAuth already ran on a 401 */ }
+  try { await afterAuth(); } catch { /* showAuth already ran on a 401 */ }
 }
 async function showAuth(needsSetup) {
   if (needsSetup === undefined) needsSetup = (await api("/api/admin/state")).needsSetup;
@@ -69,10 +69,31 @@ $("#authForm").addEventListener("submit", async (e) => {
   try {
     await api(setup ? "/api/admin/setup" : "/api/admin/login", { method: "POST", body: { name: f.name.value, workspace: f.workspace.value, setup_code: f.setup_code.value, email: f.email.value, password: f.password.value } });
     f.password.value = ""; f.setup_code.value = "";
-    await loadAll(); showApp();
+    await afterAuth();
   } catch (err) { $("#authErr").textContent = err.message; }
 });
 $("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; showAuth(false); };
+
+// After login: a temporary password must be replaced before anything else loads.
+async function afterAuth() {
+  const me = await api("/api/admin/me");
+  S.user = me.user;
+  if (S.user.must_change) return showForce();
+  await loadAll(); showApp();
+}
+function showForce() {
+  $("#auth").hidden = true; $("#app").hidden = false; $("#nav").hidden = true;
+  $("#whoName").textContent = S.user.workspace + " · " + S.user.name;
+  $("#main").innerHTML = `<section class="panel" style="max-width:460px;margin:30px auto"><h2>Choose your own password</h2>
+    <p class="sub">You signed in with a temporary password. Set a new one (12 characters or more) to continue.</p>
+    <form class="form" id="fpw" autocomplete="off"><label>Temporary password<input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password<input name="next" type="password" autocomplete="new-password" minlength="12" required></label>
+    <div class="err" id="fpe"></div><div class="row2"><button class="btn pri" type="submit">Save and continue</button></div></form></section>`;
+  $("#fpw").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; $("#fpe").textContent = "";
+    try { await api("/api/admin/password", { method: "POST", body: { current: f.current.value, next: f.next.value } }); $("#nav").hidden = false; await afterAuth(); } catch (err) { $("#fpe").textContent = err.message; }
+  };
+}
 
 async function loadAll() {
   const [me, p, a, l, q, w] = await Promise.all([api("/api/admin/me"), api("/api/admin/posts"), api("/api/admin/assets"), api("/api/admin/leads"), api("/api/admin/enquiries"), api("/api/admin/site")]);
@@ -412,19 +433,104 @@ function openStep(id) {
   const d = $("#tfd"); if (d) d.onclick = async () => { if (!confirm("Remove this step?")) return; try { S.site = await api(`/api/admin/site/steps/${encodeURIComponent(id)}`, { method: "DELETE" }); closeD(); render(); } catch (e) { toast(e.message); } };
 }
 
-/* ---------- security ---------- */
+/* ---------- security: password, team, activity ---------- */
+const AREA_NAMES = { "": "All activity", login: "Sign-ins", user: "Team changes", password: "Passwords", site: "Website", post: "Calendar", lead: "Leads", asset: "Library", enquiry: "Inbox", setup: "Setup" };
+const ROLE_NAMES = { owner: "Owner", admin: "Admin", editor: "Editor" };
+const canManageTeam = () => S.user && (S.user.role === "owner" || S.user.role === "admin");
+const tempPassword = () => { // 16 characters from a crypto source, no look-alike letters; rejection sampling avoids modulo bias
+  const A = "abcdefghjkmnpqrstuvwxyz23456789"; let out = "";
+  while (out.length < 16) { const b = new Uint8Array(32); crypto.getRandomValues(b); for (const n of b) { if (n < 248 && out.length < 16) out += A[n % 31]; } }
+  return out.slice(0, 4) + "-" + out.slice(4, 8) + "-" + out.slice(8, 12) + "-" + out.slice(12);
+};
+let AUD = { user: "", area: "", rows: [], more: false };
+
 async function renderSecurity() {
+  const manage = canManageTeam();
   $("#main").innerHTML = `<div class="two-col"><section class="panel"><h2>Change password</h2>
     <form class="form" id="pwf" autocomplete="off"><label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
     <label>New password (12 characters or more)<input name="next" type="password" autocomplete="new-password" minlength="12" required></label>
     <div class="err" id="pwe"></div><div class="row2"><button class="btn pri" type="submit">Change password</button></div>
     <div class="sub">This signs out every other device.</div></form></section>
-    <section class="panel"><h2>Recent activity</h2><div id="auditList" class="sub">Loading...</div></section></div>`;
+    ${manage ? `<section class="panel"><h2>Team</h2><div id="teamList" class="sub">Loading...</div></section>` : `<section class="panel"><h2>Your role</h2><p class="sub">You are signed in as <b>${esc(ROLE_NAMES[S.user.role] || S.user.role)}</b>. Team and activity records are for owners and admins.</p></section>`}</div>
+    ${manage ? `<section class="panel" style="margin-top:20px"><h2>Activity</h2><div class="bar" id="audFilters"></div><div id="auditList" class="sub">Loading...</div></section>` : ""}`;
   $("#pwf").onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; $("#pwe").textContent = "";
     try { await api("/api/admin/password", { method: "POST", body: { current: f.current.value, next: f.next.value } }); f.reset(); toast("Password changed"); } catch (err) { $("#pwe").textContent = err.message; }
   };
-  try { const r = await api("/api/admin/audit"); $("#auditList").innerHTML = r.audit.length ? `<table><tbody>${r.audit.map((a) => `<tr><td>${esc(a.at)} UTC</td><td><b>${esc(a.action)}</b></td><td>${esc(a.detail)}</td></tr>`).join("")}</tbody></table>` : "Nothing yet."; } catch (e) { $("#auditList").textContent = e.message; }
+  if (!manage) return;
+  await loadTeam();
+  AUD = { user: "", area: "", rows: [], more: false };
+  paintAuditFilters(); await loadAudit(true);
+}
+
+let TEAM = null;
+async function loadTeam() {
+  try { TEAM = await api("/api/admin/users"); paintTeam(); } catch (e) { $("#teamList").textContent = e.message; }
+}
+function paintTeam() {
+  const el = $("#teamList"); if (!el) return;
+  const mine = (x) => x.id !== TEAM.you && x.role !== "owner" && (S.user.role === "owner" || x.role === "editor");
+  el.className = "";
+  el.innerHTML = `<div class="stack">${TEAM.users.map((x) => `<div class="item ${x.active ? "" : "off"}"><div class="it"><b>${esc(x.name)}</b><span class="sub">${esc(x.email)} · ${esc(ROLE_NAMES[x.role] || x.role)}${x.active ? "" : " · disabled"}${x.must_change ? " · temporary password" : ""}${x.last_login ? " · last sign-in " + esc(x.last_login) + " UTC" : " · never signed in"}</span></div>${mine(x) ? `<button class="btn sm" data-u="${esc(x.id)}">Manage</button>` : ""}</div>`).join("")}</div>
+    <div class="row2" style="margin-top:12px"><button class="btn pri" id="addUser">+ Add a team member</button></div>`;
+  $("#addUser").onclick = openNewUser;
+  el.querySelectorAll("[data-u]").forEach((b) => b.onclick = () => openUser(b.dataset.u));
+}
+function roleSelect(cur) {
+  const roles = TEAM.canAddAdmins ? ["editor", "admin"] : ["editor"];
+  return `<select name="role">${roles.map((r) => `<option value="${r}" ${cur === r ? "selected" : ""}>${ROLE_NAMES[r]}</option>`).join("")}</select>`;
+}
+const ROLE_HELP = `<div class="sub"><b>Editor:</b> calendar, library, leads, inbox and website. <b>Admin:</b> the same, plus adding editors and reading the activity record. Only the owner can add or change admins.</div>`;
+function openNewUser() {
+  const pw = tempPassword();
+  drawer(`<h2>Add a team member</h2><form class="form" id="nu">
+    <label>Name<input name="name" maxlength="80" required></label>
+    <label>Email<input name="email" type="email" maxlength="200" required autocomplete="off"></label>
+    <label>Role${roleSelect("editor")}</label>${ROLE_HELP}
+    <label>Temporary password<input name="password" value="${esc(pw)}" minlength="12" required autocomplete="off"></label>
+    <div class="sub">Send it to them privately (not on a public chat). They must choose their own password the first time they sign in.</div>
+    <div class="err" id="nue"></div><div class="row2"><button class="btn pri" type="submit">Create account</button></div></form>`);
+  $("#nu").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { TEAM = await api("/api/admin/users", { method: "POST", body: { name: f.name.value, email: f.email.value, role: f.role.value, password: f.password.value } }); closeD(); paintTeam(); await loadAudit(true); toast("Account created"); } catch (err) { $("#nue").textContent = err.message; }
+  };
+}
+function openUser(id) {
+  const x = TEAM.users.find((r) => r.id === id); if (!x) return;
+  drawer(`<h2>${esc(x.name)}</h2><p class="sub">${esc(x.email)}</p><form class="form" id="mu">
+    <label>Role${roleSelect(x.role)}</label>
+    <div class="checks"><label><input type="checkbox" name="active" ${x.active ? "checked" : ""}>Account is active (untick to block sign-in and sign them out now)</label></div>
+    <label>Reset password (leave empty to keep it)<input name="pw" placeholder="new temporary password" autocomplete="off" minlength="12"></label>
+    <div class="row2"><button class="btn" type="button" id="gen">Make one for me</button></div>
+    <div class="err" id="mue"></div><div class="row2"><button class="btn pri" type="submit">Save</button></div></form>`);
+  $("#gen").onclick = () => { $("#mu").pw.value = tempPassword(); };
+  $("#mu").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; const body = { role: f.role.value, active: f.active.checked };
+    if (f.pw.value) body.reset_password = f.pw.value;
+    try { TEAM = await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PUT", body }); closeD(); paintTeam(); await loadAudit(true); toast("Saved"); } catch (err) { $("#mue").textContent = err.message; }
+  };
+}
+
+function paintAuditFilters() {
+  const f = $("#audFilters"); if (!f) return;
+  f.innerHTML = `<label class="inl">Area<select id="audArea">${Object.entries(AREA_NAMES).map(([k, v]) => `<option value="${k}" ${AUD.area === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+    <label class="inl">Person<select id="audUser"><option value="">Everyone</option>${(TEAM ? TEAM.users : []).map((x) => `<option value="${esc(x.id)}" ${AUD.user === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+    <span class="sub">Times are UTC. Records cannot be edited or deleted.</span>`;
+  $("#audArea").onchange = (e) => { AUD.area = e.target.value; loadAudit(true); };
+  $("#audUser").onchange = (e) => { AUD.user = e.target.value; loadAudit(true); };
+}
+async function loadAudit(reset) {
+  const el = $("#auditList"); if (!el) return;
+  if (reset) { AUD.rows = []; }
+  const q = new URLSearchParams(); if (AUD.user) q.set("user", AUD.user); if (AUD.area) q.set("area", AUD.area);
+  if (!reset && AUD.rows.length) q.set("before", AUD.rows[AUD.rows.length - 1].id);
+  try {
+    const r = await api("/api/admin/audit" + (q.toString() ? "?" + q : ""));
+    AUD.rows = AUD.rows.concat(r.audit); AUD.more = r.more;
+    el.className = "";
+    el.innerHTML = AUD.rows.length ? `<table><thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Detail</th><th>Ref</th></tr></thead><tbody>${AUD.rows.map((a) => `<tr><td>${esc(a.at)}</td><td>${a.user_name ? `<b>${esc(a.user_name)}</b><div class="sub">${esc(a.user_email)}</div>` : '<span class="sub">not signed in</span>'}</td><td><span class="act ${/failed|blocked|disabled|disable|delete/.test(a.action) ? "warn" : ""}">${esc(a.action)}</span></td><td>${esc(a.detail)}</td><td class="sub">${esc(a.ref)}</td></tr>`).join("")}</tbody></table>${AUD.more ? `<div class="row2" style="margin-top:10px"><button class="btn" id="audMore">Load older</button></div>` : ""}` : `<div class="sub">Nothing recorded for this filter.</div>`;
+    const m = $("#audMore"); if (m) m.onclick = () => loadAudit(false);
+  } catch (e) { el.textContent = e.message; }
 }
 
 boot();

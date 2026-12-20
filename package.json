@@ -7,7 +7,8 @@
     "db:local": "wrangler d1 migrations apply telaris_hub --local",
     "db:remote": "wrangler d1 migrations apply telaris_hub --remote",
     "deploy": "wrangler deploy",
-    "test": "node test/smoke.mjs && node test/tenant.mjs"
+    "test": "node test/smoke.mjs && node test/tenant.mjs && node test/team.mjs",
+    "test:hostgate": "node test/hostgate.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"

@@ -22,3 +22,27 @@ Target: OWASP ASVS 5.0 Level 2. This is what was checked and what to keep doing.
 - Backups: D1 has Time Travel (30 days) on Cloudflare; the R2 bucket has no backup. Export posters you cannot recreate.
 - Customer enquiries contain personal data. Delete them when handled. If it is ever exposed, the Data Protection Act 2021 requires telling the Commissioner within 24 hours.
 - Not run: gitleaks, osv-scanner, semgrep, ZAP (not installed here). `npm audit`: 0 known vulnerabilities on 2026-12-20.
+
+## Team accounts and activity record
+
+- Roles: owner (created at setup, cannot be changed or disabled in the app), admin (adds and manages editors, reads activity), editor (calendar, library, leads, inbox, website only).
+- Only the owner can add or change admins. Nobody can change their own role or disable themselves.
+- New accounts get a temporary password and must set their own before anything else works. Disabling an account or resetting its password ends its sessions immediately.
+- Disabled accounts get the same "wrong email or password" answer as a wrong password.
+- The activity record logs sign-ins (failed, disabled), team changes, password changes, and edits to the website, calendar, leads, library and inbox. It shows a short reference instead of any address. The app has no route to edit or delete it. Someone with direct database access still could, so keep Cloudflare account access tight.
+
+## Hostname lock, password-guessing limit, audit flooding (Dec 2026 review)
+
+- `ADMIN_HOST` (optional variable): when set, the admin pages and the admin API answer only on that hostname. All other
+  addresses, including `workers.dev`, return 404. This closes the "Cloudflare Access protects the custom domain but the
+  workers.dev address is open" gap. Proven by `test/hostgate.mjs` (21 checks).
+- Known limit of the lock: the static admin screen files (HTML and JavaScript, no data, no secrets) can still be fetched
+  on the public hostname by an encoded path such as `/%61dmin/app.js`, because the static-file layer decodes it after
+  routing. That copy cannot sign anyone in or call anything, since the login and every admin API call are refused there.
+- Changing a password needs the current password. That check is now limited to 5 wrong tries per 15 minutes per account, and
+  failures are recorded, so someone holding a stolen session cannot guess their way to a lock-out.
+- Blocked-login events are written once per limit per 15 minutes, not once per request.
+- Temporary passwords are generated from the browser's crypto source only.
+- Residual: audit rows are kept forever (the database grows slowly; decide a retention period); anyone with direct
+  database access can edit them; an attacker can lock a known account for 15 minutes by failing logins (Cloudflare Access
+  removes this by hiding the form).

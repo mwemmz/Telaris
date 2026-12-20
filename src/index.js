@@ -1,5 +1,6 @@
 import { STARTER_POSTS } from "./seed.js";
-import { json, fail, uid, hex, sha256, safeEqual, readJson, str, oneOf, isDate, ipHash, hits, recordHit, audit } from "./util.js";
+import { json, fail, uid, hex, sha256, safeEqual, readJson, str, oneOf, isDate, ipHash, hits, recordHit, audit, hashPassword } from "./util.js";
+import * as team from "./team.js";
 import * as cms from "./cms.js";
 
 const PILLARS = ["Service", "Tip", "Work", "Behind the scenes", "Brand", "Start"];
@@ -27,15 +28,6 @@ function looksLike(mime, b) {
   }
 }
 
-// PBKDF2-SHA256 at 100,000 rounds is the most Cloudflare Workers allow. Long passwords and the
-// login limits below make up for it.
-async function hashPassword(password, saltHex) {
-  const salt = saltHex ? Uint8Array.from(saltHex.match(/../g).map((h) => parseInt(h, 16))) : crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
-  return { salt: hex(salt), hash: hex(bits) };
-}
-
 /* ---------- sessions ---------- */
 const cookieName = (url) => (url.protocol === "https:" ? "__Host-tl" : "tl_session");
 function cookieOf(req, name) {
@@ -50,9 +42,9 @@ async function getUser(req, env, url) {
   const token = cookieOf(req, cookieName(url));
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.workspace_id, u.email, u.name, u.role, w.name AS workspace
+    `SELECT u.id, u.workspace_id, u.email, u.name, u.role, u.must_change, w.name AS workspace
        FROM sessions s JOIN users u ON u.id = s.user_id JOIN workspaces w ON w.id = u.workspace_id
-      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`
+      WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
   ).bind(await sha256(token)).first();
   return row || null;
 }
@@ -109,20 +101,26 @@ async function login(req, env, url) {
   const keys = [`pair:${email}|${ip}`, `acct:${email}`, `ip:${ip}`];
   const caps = [5, 15, 30];
   for (let i = 0; i < keys.length; i++) {
-    if ((await hits(env, keys[i], 15)) >= caps[i]) { await audit(env, req, null, "login.blocked", keys[i].split(":")[0]); return fail(429, "Too many attempts. Try again in 15 minutes."); }
+    if ((await hits(env, keys[i], 15)) >= caps[i]) {
+      // One audit row per limit per window, so a flood of blocked requests cannot flood the record.
+      if (!(await hits(env, "blk:" + keys[i], 15))) { await recordHit(env, "blk:" + keys[i]); await audit(env, req, null, "login.blocked", keys[i].split(":")[0]); }
+      return fail(429, "Too many attempts. Try again in 15 minutes.");
+    }
   }
-  const u = await env.DB.prepare("SELECT id, workspace_id, pw_salt, pw_hash FROM users WHERE email = ?").bind(email).first();
+  const u = await env.DB.prepare("SELECT id, workspace_id, pw_salt, pw_hash, active FROM users WHERE email = ?").bind(email).first();
   // Always run the hash so timing does not reveal whether the email exists.
   const { hash } = await hashPassword(password, u ? u.pw_salt : "00".repeat(16));
-  if (!u || !safeEqual(hash, u.pw_hash)) {
+  if (!u || !safeEqual(hash, u.pw_hash) || !u.active) {
     await Promise.all(keys.map((k) => recordHit(env, k)));
-    await audit(env, req, u ? { id: u.id, workspace_id: u.workspace_id } : null, "login.failed");
+    // Same answer for a wrong password, an unknown email and a disabled account.
+    await audit(env, req, u ? { id: u.id, workspace_id: u.workspace_id } : null, u && !u.active && safeEqual(hash, u.pw_hash) ? "login.disabled" : "login.failed", u ? "known account" : "unknown account");
     return fail(401, "Wrong email or password.");
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(keys[0]),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')"),
     env.DB.prepare("DELETE FROM login_attempts WHERE at < datetime('now', '-2 days')"),
+    env.DB.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").bind(u.id),
   ]);
   await audit(env, req, { id: u.id, workspace_id: u.workspace_id }, "login.ok");
   return json({ ok: true }, 200, { "set-cookie": await startSession(env, url, u.id) });
@@ -139,12 +137,19 @@ async function changePassword(req, env, url, u) {
   if (!b) return fail(400, "Invalid request");
   const cur = typeof b.current === "string" ? b.current.slice(0, 200) : "", next = typeof b.next === "string" ? b.next : "";
   if (next.length < MIN_PASSWORD || next.length > 200) return fail(400, `Use a new password of at least ${MIN_PASSWORD} characters.`);
+  // Someone holding a stolen session must not be able to guess the current password without limit.
+  const lim = "pw:" + u.id;
+  if ((await hits(env, lim, 15)) >= 5) return fail(429, "Too many attempts. Try again in 15 minutes.");
   const row = await env.DB.prepare("SELECT pw_salt, pw_hash FROM users WHERE id = ?").bind(u.id).first();
-  if (!safeEqual((await hashPassword(cur, row.pw_salt)).hash, row.pw_hash)) return fail(403, "Your current password is not right.");
+  if (!safeEqual((await hashPassword(cur, row.pw_salt)).hash, row.pw_hash)) {
+    await recordHit(env, lim);
+    await audit(env, req, u, "password.failed");
+    return fail(403, "Your current password is not right.");
+  }
   const { salt, hash } = await hashPassword(next);
   // New password, and every other session is signed out.
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET pw_salt = ?, pw_hash = ? WHERE id = ?").bind(salt, hash, u.id),
+    env.DB.prepare("UPDATE users SET pw_salt = ?, pw_hash = ?, must_change = 0 WHERE id = ?").bind(salt, hash, u.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id),
   ]);
   await audit(env, req, u, "password.changed");
@@ -190,6 +195,7 @@ async function createPost(req, env, u) {
     `INSERT INTO posts (id, workspace_id, post_date, pillar, format, hook, visual, caption, cta, status, platforms, asset_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(id, u.workspace_id, f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.cta, f.status, f.platforms, f.asset_id).run();
+  await audit(env, req, u, "post.create", f.hook);
   return json({ post: await env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first() }, 201);
 }
 async function updatePost(req, env, u, id) {
@@ -204,6 +210,7 @@ async function updatePost(req, env, u, id) {
     `UPDATE posts SET post_date=?, pillar=?, format=?, hook=?, visual=?, caption=?, cta=?, status=?, platforms=?, asset_id=?, updated_at=datetime('now')
       WHERE id=? AND workspace_id=?`
   ).bind(f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.cta, f.status, f.platforms, f.asset_id, id, u.workspace_id).run();
+  await audit(env, req, u, "post.update", `${f.hook} (${f.status})`);
   return json({ post: await env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first() });
 }
 async function deletePost(req, env, u, id) {
@@ -251,6 +258,7 @@ async function uploadAssets(req, env, u) {
       .bind(id, u.workspace_id, key, name, file.type, file.size).run();
     made.push({ id, name, mime: file.type, size: file.size, tags: "", note: "", used_by: 0 });
   }
+  if (made.length) await audit(env, req, u, "asset.upload", made.map((m) => m.name).join(", "));
   return json({ assets: made, skipped }, made.length ? 201 : 400);
 }
 async function assetFile(env, u, id) {
@@ -317,6 +325,7 @@ async function createLead(req, env, u) {
   await env.DB.prepare(
     `INSERT INTO leads (id, workspace_id, org, contact, channel, source, stage, observation, notes, do_not_contact, last_contacted) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(id, u.workspace_id, f.org, f.contact, f.channel, f.source, f.stage, f.observation, f.notes, f.do_not_contact, f.last_contacted).run();
+  await audit(env, req, u, "lead.create", f.org);
   return json({ lead: await env.DB.prepare("SELECT * FROM leads WHERE id = ?").bind(id).first() }, 201);
 }
 async function updateLead(req, env, u, id) {
@@ -329,6 +338,7 @@ async function updateLead(req, env, u, id) {
   await env.DB.prepare(
     `UPDATE leads SET org=?, contact=?, channel=?, source=?, stage=?, observation=?, notes=?, do_not_contact=?, last_contacted=?, updated_at=datetime('now') WHERE id=? AND workspace_id=?`
   ).bind(f.org, f.contact, f.channel, f.source, f.stage, f.observation, f.notes, f.do_not_contact, f.last_contacted, id, u.workspace_id).run();
+  await audit(env, req, u, "lead.update", `${f.org} (${f.stage}${f.do_not_contact ? ", do not contact" : ""})`);
   return json({ lead: await env.DB.prepare("SELECT * FROM leads WHERE id = ?").bind(id).first() });
 }
 async function deleteLead(req, env, u, id) {
@@ -345,6 +355,14 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname, method = req.method;
+
+    // Optional hostname gate. When ADMIN_HOST is set (for example hub.example.com) the admin pages and admin API
+    // exist only on that hostname. Every other hostname, including the workers.dev address, answers 404 for them,
+    // so a rule or Cloudflare Access policy on the hub hostname cannot be skipped by using another address.
+    const hub = (env.ADMIN_HOST || "").trim().toLowerCase();
+    const adminPath = p === "/admin" || p.startsWith("/admin/") || p === "/api/admin" || p.startsWith("/api/admin/");
+    if (hub && adminPath && url.host.toLowerCase() !== hub) return fail(404, "Not found.");
+
     if (!p.startsWith("/api/") && !p.startsWith("/media/")) return env.ASSETS.fetch(req);
     try {
       if (p.startsWith("/media/") && method === "GET") return cms.publicMedia(env, p.slice(7));
@@ -363,6 +381,7 @@ export default {
 
       if (!p.startsWith("/api/admin/")) return fail(404, "Not found.");
       const a = p.slice("/api/admin".length); // everything below is the admin API
+      let m0;
 
       if (a === "/state" && method === "GET") {
         const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
@@ -375,9 +394,16 @@ export default {
       const u = await getUser(req, env, url);
       if (!u) return fail(401, "Please log in.");
 
-      if (a === "/me" && method === "GET") return json({ user: { name: u.name, email: u.email, role: u.role, workspace: u.workspace }, pillars: PILLARS, stages: LEAD_STAGES });
+      // A temporary password must be replaced before anything else works.
+      if (u.must_change && !["/me", "/password", "/logout"].includes(a)) return json({ error: "Please set a new password first.", must_change: true }, 403);
+
+      if (a === "/me" && method === "GET") return json({ user: { name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES });
       if (a === "/password" && method === "POST") return changePassword(req, env, url, u);
-      if (a === "/audit" && method === "GET") return cms.listAudit(env, u);
+      if (a === "/audit" && method === "GET") return team.listAudit(env, u, url);
+      if (a === "/users" && method === "GET") return team.listUsers(env, u);
+      if (a === "/users" && method === "POST") return team.createUser(req, env, u);
+      m0 = a.match(new RegExp("^/users/" + ID + "$"));
+      if (m0 && method === "PUT") return team.updateUser(req, env, u, m0[1]);
 
       if (a === "/posts" && method === "GET") return listPosts(env, u);
       if (a === "/posts" && method === "POST") return createPost(req, env, u);

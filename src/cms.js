@@ -299,15 +299,11 @@ export async function updateEnquiry(req, env, u, id) {
   if (!b) return fail(400, "Invalid request.");
   const r = await env.DB.prepare("UPDATE enquiries SET status = ? WHERE id = ? AND workspace_id = ?").bind(oneOf(b.status, ["New", "Handled"], "New"), id, u.workspace_id).run();
   if (!r.meta.changes) return fail(404, "Not found.");
+  await audit(env, req, u, "enquiry.update", oneOf(b.status, ["New", "Handled"], "New"));
   return listEnquiries(env, u);
 }
 export async function deleteEnquiry(req, env, u, id) {
   await env.DB.prepare("DELETE FROM enquiries WHERE id = ? AND workspace_id = ?").bind(id, u.workspace_id).run();
   await audit(env, req, u, "enquiry.delete", id);
   return listEnquiries(env, u);
-}
-
-export async function listAudit(env, u) {
-  const { results } = await env.DB.prepare("SELECT action, detail, at FROM audit_log WHERE workspace_id = ? ORDER BY id DESC LIMIT 100").bind(u.workspace_id).all();
-  return json({ audit: results });
 }

@@ -5,14 +5,14 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/media/*"],
+    "run_worker_first": ["/api/*", "/media/*", "/admin", "/admin/*"],
     "not_found_handling": "none"
   },
+  // No database_id on purpose: the first deploy from GitHub creates the database "telaris_hub" and binds it.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "telaris_hub",
-      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
@@ -20,4 +20,6 @@
     { "binding": "MEDIA", "bucket_name": "telaris-hub-media" }
   ],
   "observability": { "enabled": true }
+  // Set ADMIN_HOST (a plain variable, for example "hub.example.com") once the hub has its own hostname:
+  // "vars": { "ADMIN_HOST": "hub.example.com" }
 }

@@ -57,9 +57,20 @@ export async function hits(env, key, minutes) {
 }
 export const recordHit = (env, key) => env.DB.prepare("INSERT INTO login_attempts (key) VALUES (?)").bind(key).run();
 
+// PBKDF2-SHA256 at 100,000 rounds is the most Cloudflare Workers allow. Long passwords and the
+// login limits make up for it.
+export async function hashPassword(password, saltHex) {
+  const salt = saltHex ? Uint8Array.from(saltHex.match(/../g).map((h) => parseInt(h, 16))) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+  return { salt: hex(salt), hash: hex(bits) };
+}
+
+// Append-only: nothing in the app edits or deletes audit rows. Events with no known user (for example a
+// failed login for an unknown email) are filed under the first business so the owner still sees them.
 export async function audit(env, req, u, action, detail = "") {
   try {
-    await env.DB.prepare("INSERT INTO audit_log (workspace_id, user_id, action, detail, ip_hash) VALUES (?,?,?,?,?)")
+    await env.DB.prepare("INSERT INTO audit_log (workspace_id, user_id, action, detail, ip_hash) VALUES (COALESCE(?, (SELECT id FROM workspaces ORDER BY created_at, id LIMIT 1)), ?, ?, ?, ?)")
       .bind(u ? u.workspace_id : null, u ? u.id : null, action, String(detail).slice(0, 300), await ipHash(req, env)).run();
   } catch (e) { console.error("audit failed", e); }
 }
