@@ -1,0 +1,16 @@
+{
+  "name": "telaris",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply telaris_hub --local",
+    "db:remote": "wrangler d1 migrations apply telaris_hub --remote",
+    "deploy": "wrangler deploy",
+    "test": "node test/smoke.mjs && node test/tenant.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "type": "module"
+}

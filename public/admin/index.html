@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telaris Hub</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/admin/style.css">
+</head>
+<body>
+<div id="auth" class="auth" hidden>
+  <form id="authForm" class="authbox" autocomplete="on">
+    <div class="logo">Telaris <span>Hub</span></div>
+    <p class="sub" id="authSub"></p>
+    <div id="setupFields">
+      <label>Your name<input name="name" autocomplete="name"></label>
+      <label>Business name<input name="workspace" value="Telaris"></label>
+      <label>Setup code (from your deploy steps)<input name="setup_code" type="password" autocomplete="off"></label>
+    </div>
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="authErr" role="alert"></div>
+    <button class="btn pri" id="authBtn">Continue</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="logo">Telaris <span>Hub</span></div>
+    <nav id="nav">
+      <button data-v="calendar" class="on">Calendar</button>
+      <button data-v="library">Library</button>
+      <button data-v="leads">Leads</button>
+      <button data-v="inbox">Inbox <span class="cnt" id="inboxCnt" hidden></span></button>
+      <button data-v="site">Website</button>
+      <button data-v="security">Security</button>
+      <a class="btn sm" href="/" target="_blank" rel="noopener">View site</a>
+    </nav>
+    <div class="who"><span id="whoName"></span><button class="btn sm" id="logout">Log out</button></div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<div class="ov" id="ov"><div class="dr" id="dr"></div></div>
+<div class="lb" id="lb"><div id="lbc"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="/admin/app.js"></script>
+</body>
+</html>
