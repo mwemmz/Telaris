@@ -161,7 +161,7 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if(cls) 
 function applySite(d){
   CONFIG = Object.assign(CONFIG, d.contact || {});
   const h = d.hero || {};
-  if(h.line1) $("#h1a").textContent = h.line1;
+  if(h.line1) $("#h1a").replaceChildren(...h.line1.split(/(?<=[.!?])\s+/).filter(Boolean).map(t => el("span", "", t)));
   if(h.line2) $("#h1b").textContent = h.line2;
   if(h.lead) $("#lead").textContent = h.lead;
   if(h.image){ const im = $("#heroimg"); im.src = h.image; im.alt = h.image_alt || "Telaris poster"; }

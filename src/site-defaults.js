@@ -7,7 +7,7 @@ export const STATIC_IMAGES = [
 export const DEFAULT_SETTINGS = {
   hero_line1: "Design it. Build it.",
   hero_line2: "Let it run itself.",
-  hero_lead: "Telaris is a Lusaka studio for brands, websites, business systems and automation, built around how your business actually works.",
+  hero_lead: "Telaris is a studio for the things a modern business needs: posters and brands people remember, websites that get found, systems built around how you work, and automation that takes the busywork off your hands.",
   hero_image: "/img/p_onestudio.jpg",
   hero_image_alt: "Telaris poster: one studio, every digital need",
   footer: "Design, brand, build and automate for businesses in Lusaka, Zambia.",
