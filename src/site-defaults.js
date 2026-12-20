@@ -19,7 +19,7 @@ export const DEFAULT_SERVICES = [
   ["Websites that get you found", "Fast, clear sites that turn visitors into customers, built for phones first.", "/img/p_websitesfound.jpg", "feature", "plain", "", ""],
   ["Brand kits", "Logo, colours, type and templates you can reuse everywhere.", "/img/p_brand.jpg", "half", "plain", "", ""],
   ["Social media", "Designs and calendars that keep your business showing up.", "/img/p_social.jpg", "half", "plain", "", ""],
-  ["Posters and graphic design", "Posters and flyers made to be seen and remembered.", "", "third", "pattern", "", ""],
+  ["Posters and graphic design", "Posters and flyers made to be seen and remembered.", "/img/p_onestudio.jpg", "third", "pattern", "", ""],
   ["Business systems", "Records, bookings and reports built around your process.", "/img/p_systems.jpg", "third", "soft", "", ""],
   ["Automation", "Invoices, reminders and replies handled for you.", "/img/p_automation.jpg", "third", "accent", "#auto", "See a flow"],
 ];

@@ -14,24 +14,6 @@ function watch(el){
 }
 $$(".rv").forEach(watch);
 
-/* Hero poster follows the pointer a little, with easing. Decorative, so only on devices with a fine pointer. */
-const poster = $("#poster");
-if(poster && fine && !reduce){
-  let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
-  const step = () => {
-    cx += (tx - cx) * .08; cy += (ty - cy) * .08;
-    poster.style.transform = `perspective(1000px) rotateY(${cx * 5}deg) rotateX(${-cy * 4}deg)`;
-    raf = (Math.abs(tx - cx) + Math.abs(ty - cy) > .002) ? requestAnimationFrame(step) : 0;
-  };
-  $(".hero").addEventListener("pointermove", e => {
-    const r = poster.getBoundingClientRect();
-    tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - .5) * 2));
-    ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - .5) * 2));
-    if(!raf) raf = requestAnimationFrame(step);
-  });
-  $(".hero").addEventListener("pointerleave", () => { tx = 0; ty = 0; if(!raf) raf = requestAnimationFrame(step); });
-}
-
 /* Automation demo */
 const FLOWS = [
   { name:"Invoice reminders", nodes:[
@@ -98,6 +80,82 @@ document.addEventListener("click", e => {
 });
 $(".x", lb).addEventListener("click", () => lb.close());
 lb.addEventListener("click", e => { if(e.target === lb || e.target === lbi) lb.close(); });
+
+/* Poster deck. Six posters, the one in front is "active". Click a side poster to bring it forward,
+   click the front one to see it large. Arrows, swipe and the arrow keys work too. Position is a data attribute, CSS does the motion. */
+const fan = $("#fan");
+if(fan){
+  const cards = $$(".card", fan), n = cards.length;
+  const ttl = $("#fan-title"), hint = $("#fan-hint");
+  let a = 0, drag = null, moved = false, tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
+  const face = () => cards[a].firstElementChild;
+  const settle = () => { tx = ty = 0; if(!raf) raf = requestAnimationFrame(tilt); };
+  function place(){
+    cards.forEach((c, i) => {
+      let d = ((i - a) % n + n) % n; if(d > n / 2) d -= n;
+      c.dataset.pos = d;
+      const edge = Math.abs(d) > 1;
+      c.tabIndex = edge ? -1 : 0;
+      c.toggleAttribute("inert", edge);
+      c.setAttribute("aria-label", (d === 0 ? "View larger: " : "Bring forward: ") + c.dataset.title);
+      if(d !== 0) c.firstElementChild.style.transform = "";
+    });
+    ttl.textContent = cards[a].dataset.title;
+  }
+  function go(i){ a = ((i % n) + n) % n; cx = cy = tx = ty = 0; place(); }
+  cards.forEach((c, i) => c.addEventListener("click", () => {
+    if(moved){ moved = false; return; }
+    if(i === a){ const im = $("img", c); lbi.src = im.src; lbi.alt = im.alt || c.dataset.title; lb.showModal(); }
+    else { go(i); hint.hidden = true; }
+  }));
+  $("#fan-prev").addEventListener("click", () => { go(a - 1); hint.hidden = true; });
+  $("#fan-next").addEventListener("click", () => { go(a + 1); hint.hidden = true; });
+  fan.addEventListener("keydown", e => {
+    if(e.key === "ArrowRight"){ go(a + 1); cards[a].focus(); }
+    else if(e.key === "ArrowLeft"){ go(a - 1); cards[a].focus(); }
+  });
+  /* Swipe on touch screens */
+  fan.addEventListener("pointerdown", e => { if(e.pointerType !== "mouse") drag = { x: e.clientX, y: e.clientY }; });
+  fan.addEventListener("pointerup", e => {
+    if(!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
+    if(Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5){ moved = true; setTimeout(() => { moved = false; }, 60); go(a + (dx < 0 ? 1 : -1)); hint.hidden = true; }
+  });
+  fan.addEventListener("pointercancel", () => { drag = null; });
+  /* The front poster leans toward the pointer a little. Decorative, so only with a mouse and no reduced-motion setting. */
+  function tilt(){
+    cx += (tx - cx) * .1; cy += (ty - cy) * .1;
+    face().style.transform = `perspective(1000px) rotateY(${cx * 6}deg) rotateX(${-cy * 5}deg)`;
+    raf = (Math.abs(tx - cx) + Math.abs(ty - cy) > .003) ? requestAnimationFrame(tilt) : 0;
+  }
+  if(fine && !reduce){
+    fan.addEventListener("pointermove", e => {
+      const r = cards[a].getBoundingClientRect();
+      tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - .5) * 2));
+      ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - .5) * 2));
+      if(!raf) raf = requestAnimationFrame(tilt);
+    });
+    fan.addEventListener("pointerleave", settle);
+  }
+  place();
+  /* Warm the posters that are not showing yet, so a click never waits for an image */
+  addEventListener("load", () => cards.forEach(c => { const im = $("img", c); if(im.loading === "lazy"){ im.loading = "eager"; } }), { once: true });
+}
+
+/* Four suppliers or one studio: the same customer request, with and without handoffs */
+const thread = $("#thread");
+if(thread){
+  const note = $("#thread-note");
+  const TEXT = {
+    one: "One brief, one team. Your brand, site, records and follow-ups share the same details, so nothing gets explained twice.",
+    many: "Four suppliers means four briefs. Files get re-sent, data gets re-typed, and every handoff is a place for things to slip."
+  };
+  $$(".seg-tabs button", thread).forEach(b => b.addEventListener("click", () => {
+    const m = b.dataset.mode; thread.dataset.mode = m;
+    $$(".seg-tabs button", thread).forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    note.textContent = TEXT[m];
+  }));
+}
 
 /* Brief builder */
 const picks = { need: new Set(), when: null };
@@ -180,7 +238,7 @@ function applySite(d){
     }
     bento.appendChild(a); watch(a);
   });
-  if(!bento.children.length) bento.appendChild(el("p", "sub", "Message us to hear what we can build for you."));
+  bento.hidden = !bento.children.length;
 
   const rows = $("#rows"); rows.replaceChildren();
   (d.steps || []).forEach(s => {
@@ -200,5 +258,6 @@ function applySite(d){
   render();
 }
 fetch("/api/public/site").then(r => r.ok ? r.json() : Promise.reject()).then(applySite).catch(() => {
-  $("#bento").replaceChildren(el("p", "sub", "We could not load this section. Message us and we will tell you what we do."));
+  /* The diagram above already explains the services, so a failed fetch just leaves the cards out. */
+  $("#bento").hidden = true;
 });

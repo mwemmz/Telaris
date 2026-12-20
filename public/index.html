@@ -6,7 +6,7 @@
 <title>Telaris | Design, brand, build and automate in Lusaka</title>
 <meta name="description" content="Telaris is a Lusaka studio for brand kits, posters, social media, websites, business systems and automation, built around how your business actually works.">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#E3ECFA">
 <script src="/theme.js"></script>
 <meta property="og:title" content="Telaris | Design it. Build it. Let it run itself.">
 <meta property="og:description" content="Brand kits, posters, social media, websites, business systems and automation. Lusaka, Zambia.">
@@ -55,10 +55,18 @@
       </div>
     </div>
     <div class="hero-art">
-      <div class="fan">
-        <figure class="side l"><img src="/img/p_brand.jpg" alt="" width="900" height="1125" loading="eager" decoding="async"></figure>
-        <figure class="side r"><img src="/img/p_automation.jpg" alt="" width="900" height="1125" loading="eager" decoding="async"></figure>
-        <figure class="poster" id="poster"><img id="heroimg" src="/img/p_onestudio.jpg" alt="Telaris poster: one studio, every digital need" width="900" height="1125" fetchpriority="high"></figure>
+      <div class="fan" id="fan" role="group" aria-roledescription="carousel" aria-label="Telaris posters">
+        <button type="button" class="card" data-i="0" data-title="One studio. Every digital need."><span class="face"><img id="heroimg" src="/img/p_onestudio.jpg" alt="Telaris poster: one studio, every digital need" width="900" height="1125" fetchpriority="high"></span></button>
+        <button type="button" class="card" data-i="1" data-title="Automation"><span class="face"><img src="/img/p_automation.jpg" alt="" width="900" height="1125" loading="eager" decoding="async"></span></button>
+        <button type="button" class="card" data-i="2" data-title="Websites that get found"><span class="face"><img src="/img/p_websitesfound.jpg" alt="" width="900" height="1125" loading="lazy" decoding="async"></span></button>
+        <button type="button" class="card" data-i="3" data-title="Social media"><span class="face"><img src="/img/p_social.jpg" alt="" width="900" height="1125" loading="lazy" decoding="async"></span></button>
+        <button type="button" class="card" data-i="4" data-title="Business systems"><span class="face"><img src="/img/p_systems.jpg" alt="" width="900" height="1125" loading="lazy" decoding="async"></span></button>
+        <button type="button" class="card" data-i="5" data-title="Brand kits"><span class="face"><img src="/img/p_brand.jpg" alt="" width="900" height="1125" loading="eager" decoding="async"></span></button>
+      </div>
+      <div class="fan-nav">
+        <button type="button" class="fn" id="fan-prev" aria-label="Previous poster"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <p class="fan-cap"><span id="fan-title" aria-live="polite">One studio. Every digital need.</span><small id="fan-hint">Tap a poster to bring it forward</small></p>
+        <button type="button" class="fn" id="fan-next" aria-label="Next poster"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       </div>
     </div>
   </div>
@@ -68,7 +76,23 @@
   <div class="wrap">
     <h2 class="rv">Everything your business needs, in one place.</h2>
     <p class="sub rv">Brand, website, systems and automation are built to work together, so you are not juggling four suppliers.</p>
-    <div class="bento" id="bento"><p class="sub" id="bentoFallback">Loading what we do...</p></div>
+    <div class="thread rv" id="thread" data-mode="one">
+      <div class="thread-top">
+        <p>Follow one customer request through your business.</p>
+        <div class="seg-tabs" role="group" aria-label="Compare how it is handled">
+          <button type="button" data-mode="many" aria-pressed="false">Four suppliers</button>
+          <button type="button" data-mode="one" aria-pressed="true">One studio</button>
+        </div>
+      </div>
+      <ol class="thread-line">
+        <li class="stop"><h3>Brand</h3><p><b>Looks like you.</b> Logo, colours and posters, so customers recognise you everywhere.</p><span class="ho" aria-hidden="true">Brief again</span></li>
+        <li class="stop"><h3>Website</h3><p><b>Gets found.</b> A fast site on phones that turns searches into messages.</p><span class="ho" aria-hidden="true">Files re-sent</span></li>
+        <li class="stop"><h3>Systems</h3><p><b>Keeps the record.</b> Orders, bookings and stock in one place, built around your process.</p><span class="ho" aria-hidden="true">Data re-typed</span></li>
+        <li class="stop"><h3>Automation</h3><p><b>Follows up.</b> Invoices, reminders and replies go out without anyone chasing.</p></li>
+      </ol>
+      <p class="thread-note" id="thread-note" aria-live="polite">One brief, one team. Your brand, site, records and follow-ups share the same details, so nothing gets explained twice.</p>
+    </div>
+    <div class="bento" id="bento"></div>
   </div>
 </section>
 
@@ -114,7 +138,7 @@
           <button type="button" aria-pressed="false">Not sure yet</button>
         </div></div>
       <div class="q"><label for="biz">Business or organization</label><input id="biz" type="text" placeholder="For example, Mulenga Auto Parts" autocomplete="organization"></div>
-      <div class="q"><label for="about">What do you do, in one line?</label><input id="about" type="text" placeholder="For example, we sell and fit car parts in Lusaka"></div>
+      <div class="q"><label for="about">What do you do, in one line?</label><input id="about" type="text" placeholder="For example, we fit car parts"></div>
       <div class="q"><span class="lab" id="l-when">When do you want to start?</span>
         <div class="opts" id="when" role="group" aria-labelledby="l-when">
           <button type="button" aria-pressed="false">As soon as possible</button>

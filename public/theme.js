@@ -6,7 +6,7 @@
   function apply(t) {
     d.setAttribute("data-theme", t);
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", t === "dark" ? "#0A1330" : "#FFFFFF");
+    if (m) m.setAttribute("content", t === "dark" ? "#1A2E68" : "#E3ECFA");
     var b = document.getElementById("tt");
     if (b) {
       var next = t === "dark" ? "light" : "dark";
