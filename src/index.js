@@ -2,11 +2,15 @@ import { STARTER_POSTS } from "./seed.js";
 import { json, fail, uid, hex, sha256, safeEqual, readJson, str, oneOf, isDate, ipHash, hits, recordHit, audit, hashPassword } from "./util.js";
 import * as team from "./team.js";
 import * as cms from "./cms.js";
+import * as goals from "./goals.js";
+import * as chat from "./chat.js";
 
 const PILLARS = ["Service", "Tip", "Work", "Behind the scenes", "Brand", "Start"];
 const POST_STATUS = ["Idea", "Designed", "Scheduled", "Posted"];
 const LEAD_STAGES = ["Lead", "Researched", "Drafted", "Sent", "Replied", "Meeting", "Proposal", "Won", "Lost"];
-const PLATFORMS = ["facebook", "instagram", "tiktok"];
+const PLATFORMS = ["facebook", "instagram", "tiktok", "linkedin"];
+const LINKEDIN_AS = ["page", "personal", "both"];
+const DEFAULT_PLATFORMS = "facebook,linkedin,tiktok";
 const MIME_OK = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
   "video/mp4": "mp4", "video/quicktime": "mov",
@@ -91,6 +95,30 @@ async function setup(req, env, url) {
   return json({ ok: true }, 200, { "set-cookie": await startSession(env, url, id) });
 }
 
+// Locked out? Whoever can set Worker secrets (the person who deploys) can reset any account's password
+// with the same SETUP_CODE used to create the owner. No email is sent, so nothing can be intercepted.
+async function recover(req, env) {
+  const code = env.SETUP_CODE;
+  if (typeof code !== "string" || code.length < 12) return fail(503, "Recovery is switched off. Set the SETUP_CODE secret first (see the README).");
+  const ip = await ipHash(req, env);
+  if ((await hits(env, `recover:${ip}`, 15)) >= 5) return fail(429, "Too many attempts. Try again in 15 minutes.");
+  const b = await readJson(req, 10 * 1024);
+  if (!b) return fail(400, "Invalid request");
+  if (!safeEqual(String(b.setup_code || ""), code)) { await recordHit(env, `recover:${ip}`); await audit(env, req, null, "password.recover_refused"); return fail(403, "The setup code is not right."); }
+  const email = str(b.email, 200).toLowerCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  if (password.length < MIN_PASSWORD || password.length > 200) return fail(400, `Use a password of at least ${MIN_PASSWORD} characters.`);
+  const t = await env.DB.prepare("SELECT id, workspace_id FROM users WHERE email = ?").bind(email).first();
+  if (!t) { await recordHit(env, `recover:${ip}`); return fail(404, "No account has that email."); }
+  const { salt, hash } = await hashPassword(password);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET pw_salt = ?, pw_hash = ?, must_change = 0, active = 1 WHERE id = ?").bind(salt, hash, t.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(t.id),
+  ]);
+  await audit(env, req, { id: t.id, workspace_id: t.workspace_id }, "password.recovered", email);
+  return json({ ok: true });
+}
+
 async function login(req, env, url) {
   const b = await readJson(req, 10 * 1024);
   if (!b) return fail(400, "Invalid request");
@@ -167,9 +195,12 @@ function postFields(b, existing) {
     hook: str(b.hook, 200, e.hook),
     visual: str(b.visual, 500, e.visual || ""),
     caption: str(b.caption, 4000, e.caption || ""),
+    caption_linkedin: str(b.caption_linkedin, 3000, e.caption_linkedin || ""),
+    caption_tiktok: str(b.caption_tiktok, 2200, e.caption_tiktok || ""),
+    linkedin_as: oneOf(b.linkedin_as, LINKEDIN_AS, e.linkedin_as || "page"),
     cta: str(b.cta, 300, e.cta || ""),
     status: oneOf(b.status, POST_STATUS, e.status || "Idea"),
-    platforms: "platforms" in b ? cleanPlatforms(b.platforms) : e.platforms ?? "facebook,instagram,tiktok",
+    platforms: "platforms" in b ? cleanPlatforms(b.platforms) : e.platforms ?? DEFAULT_PLATFORMS,
     asset_id: "asset_id" in b ? (b.asset_id || null) : e.asset_id ?? null,
   };
 }
@@ -192,9 +223,9 @@ async function createPost(req, env, u) {
   if (!(await assetBelongs(env, u.workspace_id, f.asset_id))) return fail(400, "Unknown image.");
   const id = uid();
   await env.DB.prepare(
-    `INSERT INTO posts (id, workspace_id, post_date, pillar, format, hook, visual, caption, cta, status, platforms, asset_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).bind(id, u.workspace_id, f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.cta, f.status, f.platforms, f.asset_id).run();
+    `INSERT INTO posts (id, workspace_id, post_date, pillar, format, hook, visual, caption, caption_linkedin, caption_tiktok, linkedin_as, cta, status, platforms, asset_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(id, u.workspace_id, f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.caption_linkedin, f.caption_tiktok, f.linkedin_as, f.cta, f.status, f.platforms, f.asset_id).run();
   await audit(env, req, u, "post.create", f.hook);
   return json({ post: await env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first() }, 201);
 }
@@ -207,9 +238,9 @@ async function updatePost(req, env, u, id) {
   if (!f.hook) return fail(400, "A headline (hook) is required.");
   if (!(await assetBelongs(env, u.workspace_id, f.asset_id))) return fail(400, "Unknown image.");
   await env.DB.prepare(
-    `UPDATE posts SET post_date=?, pillar=?, format=?, hook=?, visual=?, caption=?, cta=?, status=?, platforms=?, asset_id=?, updated_at=datetime('now')
+    `UPDATE posts SET post_date=?, pillar=?, format=?, hook=?, visual=?, caption=?, caption_linkedin=?, caption_tiktok=?, linkedin_as=?, cta=?, status=?, platforms=?, asset_id=?, updated_at=datetime('now')
       WHERE id=? AND workspace_id=?`
-  ).bind(f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.cta, f.status, f.platforms, f.asset_id, id, u.workspace_id).run();
+  ).bind(f.post_date, f.pillar, f.format, f.hook, f.visual, f.caption, f.caption_linkedin, f.caption_tiktok, f.linkedin_as, f.cta, f.status, f.platforms, f.asset_id, id, u.workspace_id).run();
   await audit(env, req, u, "post.update", `${f.hook} (${f.status})`);
   return json({ post: await env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first() });
 }
@@ -222,9 +253,9 @@ async function seedPosts(env, u) {
   if (u.role !== "owner") return fail(403, "Owners only.");
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE workspace_id = ?").bind(u.workspace_id).first();
   if (n > 0) return fail(409, "The calendar already has posts.");
-  const stmts = STARTER_POSTS.map(([d, pillar, format, hook, visual, caption, cta, status]) =>
-    env.DB.prepare(`INSERT INTO posts (id, workspace_id, post_date, pillar, format, hook, visual, caption, cta, status) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(uid(), u.workspace_id, d, pillar, format, hook, visual, caption, cta, status));
+  const stmts = STARTER_POSTS.map(([d, pillar, format, hook, visual, caption, cta, status, liCaption = "", platforms = DEFAULT_PLATFORMS, liAs = "page"]) =>
+    env.DB.prepare(`INSERT INTO posts (id, workspace_id, post_date, pillar, format, hook, visual, caption, caption_linkedin, linkedin_as, cta, status, platforms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(uid(), u.workspace_id, d, pillar, format, hook, visual, caption, liCaption, liAs, cta, status, platforms));
   await env.DB.batch(stmts);
   return json({ ok: true, added: stmts.length });
 }
@@ -384,10 +415,17 @@ export default {
       let m0;
 
       if (a === "/state" && method === "GET") {
-        const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-        return json({ needsSetup: n === 0 });
+        // A missing table means schema.sql was never run on this database. Say so plainly, with no detail.
+        try {
+          const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+          return json({ needsSetup: n === 0 });
+        } catch (err) {
+          if (/no such table/i.test(String(err && (err.message || err)))) return json({ needsSetup: false, needsSchema: true });
+          throw err;
+        }
       }
       if (a === "/setup" && method === "POST") return setup(req, env, url);
+      if (a === "/recover" && method === "POST") return recover(req, env);
       if (a === "/login" && method === "POST") return login(req, env, url);
       if (a === "/logout" && method === "POST") return logout(req, env, url);
 
@@ -397,7 +435,7 @@ export default {
       // A temporary password must be replaced before anything else works.
       if (u.must_change && !["/me", "/password", "/logout"].includes(a)) return json({ error: "Please set a new password first.", must_change: true }, 403);
 
-      if (a === "/me" && method === "GET") return json({ user: { name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES });
+      if (a === "/me" && method === "GET") return json({ user: { name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES, assistant: chat.chatEnabled(env) });
       if (a === "/password" && method === "POST") return changePassword(req, env, url, u);
       if (a === "/audit" && method === "GET") return team.listAudit(env, u, url);
       if (a === "/users" && method === "GET") return team.listUsers(env, u);
@@ -425,6 +463,20 @@ export default {
       m = a.match(new RegExp("^/leads/" + ID + "$"));
       if (m && method === "PUT") return updateLead(req, env, u, m[1]);
       if (m && method === "DELETE") return deleteLead(req, env, u, m[1]);
+
+      if (a === "/dashboard" && method === "GET") return goals.dashboard(env, u);
+      if (a === "/goals" && method === "GET") return goals.listGoals(env, u);
+      if (a === "/goals" && method === "POST") return goals.createGoal(req, env, u);
+      m = a.match(new RegExp("^/goals/" + ID + "$"));
+      if (m && method === "PUT") return goals.updateGoal(req, env, u, m[1]);
+      if (m && method === "DELETE") return goals.deleteGoal(req, env, u, m[1]);
+      m = a.match(new RegExp("^/goals/" + ID + "/tasks$"));
+      if (m && method === "POST") return goals.addTasks(req, env, u, m[1]);
+      m = a.match(new RegExp("^/tasks/" + ID + "$"));
+      if (m && method === "PUT") return goals.updateTask(req, env, u, m[1]);
+      if (m && method === "DELETE") return goals.deleteTask(req, env, u, m[1]);
+      if (a === "/ai/breakdown" && method === "POST") return chat.breakDown(req, env, u);
+      if (a === "/chat" && method === "POST") return chat.chat(req, env, u);
 
       /* the website editor */
       if (a === "/site" && method === "GET") return cms.adminSite(env, u);

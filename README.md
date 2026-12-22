@@ -40,6 +40,10 @@ Tests (fresh database, dev server running): `npm test`. The hostname lock has it
 4. Open `https://<your-worker>.workers.dev/admin/`, create the owner account with the setup code, then click
    **Website > Load the site content so I can edit it**.
 
+If `/admin/` shows "The database has no tables yet", step 3 has not been done. Run `schema.sql` in the D1 Console and reload.
+If `/admin/` is blank and the browser console shows a 500 on `api/admin/state`, check the Worker's `DB` binding points at `telaris_hub`
+and that the `SETUP_CODE` and `IP_SALT` secrets exist, then look in Workers > Observability > Logs for the reference shown.
+
 If a build fails with "D1 binding 'DB' references database ... which was not found", `wrangler.jsonc` still has a
 `database_id` line with a made-up value. Delete that line (or put in the real id from the D1 page) and push again.
 
@@ -59,10 +63,29 @@ The public site and the Hub are one Worker. Give the Hub its own hostname so the
 
 Team members: owner and admins add people in Hub > Security > Team. Everything people do is in Hub > Security > Activity.
 
+## Today, Goals and the Assistant
+
+- **Today** is the first screen after login. It shows which stage the business is at (setting up, finding first clients, growing) and up to six next steps, worked out by plain rules from the data in the Hub. No AI is involved, so it always works.
+- **Goals** are set by owners and admins. Each goal has a date and small tasks. Editors can tick tasks off but not change goals. "Suggest tasks" asks the assistant for a breakdown; nothing is saved until you tick the ones you want and press Add.
+- **Assistant** answers questions about your leads, posts, enquiries and goals. It uses xAI Grok and can only use five fixed read-only lookups, always inside your own business. It cannot change anything, and visitor contact details are never sent to it.
+  To switch it on, add a Worker secret named `XAI_API_KEY` (from console.x.ai). Optionally add `XAI_MODEL` to pick the model (the default is `grok-4`). Without the key the Assistant page says it is switched off.
+  What it reads is sent to xAI to produce an answer. Keep that in mind before putting private notes in leads. Each person can ask 30 questions per 15 minutes.
+- To test the assistant locally without a real key: `npx wrangler dev --port 8787 --local --var XAI_API_KEY:test-key-123456 --var XAI_BASE_URL:http://127.0.0.1:8799`, then `npm test`. The tests start their own fake provider.
+
+## Forgot a password
+
+- **Team member:** the owner or an admin opens Security > Team, picks the person and sets a temporary password. They must change it on first login.
+- **The owner (or anyone, when nobody can log in):** on the login page press **Forgot password?**, enter the account email, a new password and the `SETUP_CODE`.
+  Only someone who can read the Worker secrets knows that code, so it is the developer-side key. It signs that account out everywhere,
+  re-enables it if it was disabled, and writes `password.recovered` to the audit trail. Five wrong tries lock the page for 15 minutes.
+- Keep `SETUP_CODE` private. Anyone who has it can reset any account. To rotate it, set a new `SETUP_CODE` secret in Cloudflare.
+- No email is sent, so there is no link that could be intercepted.
+
 ## Good to know
 
 - The public site shows built-in content until you press "Load the site content" in the Website tab. After that, what
   is in the database is what the site shows. Edits appear within about a minute.
 - A Library image becomes public only while a service card or the hero uses it. Delete the card and the image is private again.
 - The public site shows the first business created in the database. One business per deployment for now.
-- Automatic posting to Facebook, Instagram and TikTok, insights, lead-finding agents and email sending are still to come.
+- The content calendar covers Facebook, LinkedIn, TikTok and Instagram, with a separate caption for each channel. Facebook is the main channel; LinkedIn and TikTok are side channels. It records where each post goes and what to say, and posting is still done by hand.
+- Automatic posting to Facebook, LinkedIn, Instagram and TikTok, insights, lead-finding agents and email sending are still to come.

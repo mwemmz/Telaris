@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS = {
   hero_image: "/img/p_onestudio.jpg",
   hero_image_alt: "Telaris poster: one studio, every digital need",
   footer: "Design, brand, build and automate for businesses in Lusaka, Zambia.",
-  whatsapp: "", email: "", facebook: "", instagram: "", tiktok: "",
+  whatsapp: "", email: "", facebook: "", instagram: "", tiktok: "", linkedin: "",
 };
 
 // [title, body, image, size, style, link, link_label]

@@ -1,4 +1,4 @@
-let CONFIG = { whatsapp: "", email: "", facebook: "", instagram: "", tiktok: "" };
+let CONFIG = { whatsapp: "", email: "", facebook: "", instagram: "", tiktok: "", linkedin: "" };
 document.documentElement.classList.add("js");
 const $ = (s, r=document) => r.querySelector(s), $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -250,7 +250,7 @@ function applySite(d){
   if(CONFIG.whatsapp){ wa.hidden = false; hint.hidden = true; }
   if(CONFIG.email){ mail.hidden = false; hint.hidden = true; }
   const soc = $("#soc"); soc.replaceChildren();
-  [["Facebook", CONFIG.facebook], ["Instagram", CONFIG.instagram], ["TikTok", CONFIG.tiktok]].forEach(([n, u]) => {
+  [["Facebook", CONFIG.facebook], ["LinkedIn", CONFIG.linkedin], ["Instagram", CONFIG.instagram], ["TikTok", CONFIG.tiktok]].forEach(([n, u]) => {
     const safe = u && safeUrl(u);
     if(safe){ const a = el("a", "", n); a.href = safe; a.target = "_blank"; a.rel = "noopener"; soc.appendChild(a); }
     else soc.appendChild(el("span", "", n));

@@ -4,11 +4,13 @@ const PC = { Service: "var(--Service)", Tip: "var(--Tip)", Work: "var(--Work)", 
 const PILLARS = Object.keys(PC);
 const STATUS = ["Idea", "Designed", "Scheduled", "Posted"];
 const STAGES = ["Lead", "Researched", "Drafted", "Sent", "Replied", "Meeting", "Proposal", "Won", "Lost"];
-const PLATFORMS = [["facebook", "Facebook"], ["instagram", "Instagram"], ["tiktok", "TikTok"]];
+const PLATFORMS = [["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["tiktok", "TikTok"], ["instagram", "Instagram"]];
+const FORMATS = ["Poster", "Graphic", "Carousel (5 slides)", "Reel (20 to 30 seconds)", "Photo post with music", "Article", "Mockup post"];
+const LINKEDIN_AS = [["page", "Company page"], ["personal", "Personal profile"], ["both", "Page, then shared from my profile"]];
 const DN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const S = { view: "calendar", cal: "cards", fp: "All", fs: "All", posts: [], assets: [], leads: [], enquiries: [], site: null, user: null };
+const S = { view: "dashboard", goals: [], tasks: [], dash: null, chat: [], cal: "cards", fp: "All", fs: "All", posts: [], assets: [], leads: [], enquiries: [], site: null, user: null };
 
 // All user-supplied text goes through esc() before it is placed in HTML.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -49,30 +51,55 @@ function thumb(p) {
 
 /* ---------- auth ---------- */
 async function boot() {
-  const { needsSetup } = await api("/api/admin/state");
+  const { needsSetup, needsSchema } = await api("/api/admin/state");
+  if (needsSchema) return showNoSchema();
   if (needsSetup) return showAuth(true);
   try { await afterAuth(); } catch { /* showAuth already ran on a 401 */ }
 }
+function showNoSchema() {
+  $("#app").hidden = true; $("#auth").hidden = false;
+  $("#setupFields").hidden = true;
+  const f = $("#authForm");
+  [...f.querySelectorAll("label, button")].forEach((x) => { x.hidden = true; });
+  $("#authSub").textContent = "The database has no tables yet. In Cloudflare, open Storage and databases, then D1, then telaris_hub, then Console. Paste the whole of schema.sql from the repository, run it once, then reload this page.";
+}
+let recovering = false;
+function paintAuth() {
+  const f = $("#authForm"), setup = f.dataset.mode === "setup";
+  $("#setupFields").hidden = !(setup || recovering);
+  f.name.closest("label").hidden = recovering; f.workspace.closest("label").hidden = recovering;
+  $("#forgot").hidden = setup;
+  $("#forgot").textContent = recovering ? "Back to log in" : "Forgot password?";
+  $("#authBtn").textContent = recovering ? "Set new password" : setup ? "Create account" : "Log in";
+  $("#authSub").textContent = recovering ? "Enter your email, a new password and the setup code (the SETUP_CODE secret on your Worker in Cloudflare)." : setup ? "First time here. Create the owner account for your business." : "Log in to continue.";
+  f.password.autocomplete = setup || recovering ? "new-password" : "current-password";
+}
+$("#forgot").addEventListener("click", () => { recovering = !recovering; $("#authErr").textContent = ""; paintAuth(); });
 async function showAuth(needsSetup) {
   if (needsSetup === undefined) needsSetup = (await api("/api/admin/state")).needsSetup;
   $("#app").hidden = true; $("#auth").hidden = false;
   const f = $("#authForm"); f.dataset.mode = needsSetup ? "setup" : "login";
-  $("#setupFields").hidden = !needsSetup;
-  $("#authSub").textContent = needsSetup ? "First time here. Create the owner account for your business." : "Log in to continue.";
-  $("#authBtn").textContent = needsSetup ? "Create account" : "Log in";
-  f.password.autocomplete = needsSetup ? "new-password" : "current-password";
+  recovering = false; paintAuth();
 }
 $("#authForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target, setup = f.dataset.mode === "setup";
   $("#authErr").textContent = "";
+  if (recovering) {
+    try {
+      await api("/api/admin/recover", { method: "POST", body: { email: f.email.value, password: f.password.value, setup_code: f.setup_code.value } });
+      f.password.value = ""; f.setup_code.value = ""; recovering = false; paintAuth();
+      $("#authErr").textContent = "Password changed. Log in with the new one.";
+    } catch (err) { $("#authErr").textContent = err.message; }
+    return;
+  }
   try {
     await api(setup ? "/api/admin/setup" : "/api/admin/login", { method: "POST", body: { name: f.name.value, workspace: f.workspace.value, setup_code: f.setup_code.value, email: f.email.value, password: f.password.value } });
     f.password.value = ""; f.setup_code.value = "";
     await afterAuth();
   } catch (err) { $("#authErr").textContent = err.message; }
 });
-$("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; showAuth(false); };
+$("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; S.goals = []; S.tasks = []; S.chat = []; S.dash = null; showAuth(false); };
 
 // After login: a temporary password must be replaced before anything else loads.
 async function afterAuth() {
@@ -96,8 +123,8 @@ function showForce() {
 }
 
 async function loadAll() {
-  const [me, p, a, l, q, w] = await Promise.all([api("/api/admin/me"), api("/api/admin/posts"), api("/api/admin/assets"), api("/api/admin/leads"), api("/api/admin/enquiries"), api("/api/admin/site")]);
-  S.user = me.user; S.posts = p.posts; S.assets = a.assets; S.leads = l.leads; S.enquiries = q.enquiries; S.site = w;
+  const [me, p, a, l, q, w, g] = await Promise.all([api("/api/admin/me"), api("/api/admin/posts"), api("/api/admin/assets"), api("/api/admin/leads"), api("/api/admin/enquiries"), api("/api/admin/site"), api("/api/admin/goals")]);
+  S.user = me.user; S.assistant = me.assistant; S.posts = p.posts; S.assets = a.assets; S.leads = l.leads; S.enquiries = q.enquiries; S.site = w; S.goals = g.goals; S.tasks = g.tasks;
 }
 function showApp() {
   $("#auth").hidden = true; $("#app").hidden = false;
@@ -111,11 +138,12 @@ $("#nav").addEventListener("click", (e) => {
 
 /* ---------- render ---------- */
 function render() {
-  ({ calendar: renderCalendar, library: renderLibrary, leads: renderLeads, inbox: renderInbox, site: renderSite, security: renderSecurity })[S.view]();
+  ({ dashboard: renderDashboard, goals: renderGoals, assistant: renderAssistant, calendar: renderCalendar, library: renderLibrary, leads: renderLeads, inbox: renderInbox, site: renderSite, security: renderSecurity })[S.view]();
   const n = S.enquiries.filter((e) => e.status === "New").length, c = $("#inboxCnt");
   c.hidden = !n; c.textContent = n;
 }
 const statusOf = (p) => p.status;
+const CAPTION_TABS = [["caption", "Facebook and Instagram"], ["caption_linkedin", "LinkedIn"], ["caption_tiktok", "TikTok"]];
 
 function renderCalendar() {
   const main = $("#main");
@@ -131,6 +159,11 @@ function renderCalendar() {
     <div class="prog">${cnt.Designed + cnt.Scheduled + cnt.Posted} of ${S.posts.length} ready
       <div class="pb">${STATUS.map((s) => `<i style="width:${cnt[s] / total * 100}%;background:${cols[s]}"></i>`).join("")}</div></div>
   </div>`;
+  h += `<details class="guide"><summary>How each channel is used</summary><ul>
+    <li><b>Facebook</b> is the main channel. Most posts go here first.</li>
+    <li><b>LinkedIn</b> reaches organisations. The company page carries practical posts about services and tips. Your personal profile carries articles and tech commentary.</li>
+    <li><b>TikTok</b> takes short videos and poster or photo posts with music from TikTok's commercial library.</li>
+    <li>Make each piece once, then change only the caption for each channel.</li></ul></details>`;
   if (!S.posts.length) {
     h += `<div class="empty-state"><p>No posts yet.</p><button class="btn pri" id="seed">Import the Telaris starter calendar (17 posts)</button> <button class="btn" id="newPost2">Or add a post</button></div>`;
   } else if (S.cal === "cards") {
@@ -185,7 +218,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if ($("#
 function lightbox(a) { $("#lbc").innerHTML = mediaTag(a, true).replace(" loading=\"lazy\"", ""); $("#lb").classList.add("on"); }
 
 function openPost(id, date) {
-  const p = id ? S.posts.find((x) => x.id === id) : { post_date: date || isoToday(), pillar: "Service", format: "Poster", hook: "", visual: "", caption: "", cta: "", status: "Idea", platforms: "facebook,instagram,tiktok", asset_id: null };
+  const p = id ? S.posts.find((x) => x.id === id) : { post_date: date || isoToday(), pillar: "Service", format: "Poster", hook: "", visual: "", caption: "", caption_linkedin: "", caption_tiktok: "", linkedin_as: "page", cta: "", status: "Idea", platforms: "facebook,linkedin,tiktok", asset_id: null };
   let assetId = p.asset_id;
   const plats = (p.platforms || "").split(",");
   drawer(`<h2>${id ? "Edit post" : "New post"}</h2>
@@ -194,9 +227,15 @@ function openPost(id, date) {
     <div class="two"><label>Date<input type="date" name="post_date" value="${esc(p.post_date)}" required></label>
       <label>Status<select name="status">${STATUS.map((s) => `<option ${p.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>
     <div class="two"><label>Pillar<select name="pillar">${PILLARS.map((s) => `<option ${p.pillar === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-      <label>Format<input name="format" value="${esc(p.format)}" maxlength="60"></label></div>
+      <label>Format<input name="format" list="fmts" value="${esc(p.format)}" maxlength="60"></label><datalist id="fmts">${FORMATS.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
     <label>Headline on the post<input name="hook" value="${esc(p.hook)}" maxlength="200" required></label>
-    <label>Caption<textarea name="caption" maxlength="4000">${esc(p.caption)}</textarea></label>
+    <div><div class="lbl" style="margin-bottom:6px">Caption for</div>
+      <div class="chips" id="ct">${CAPTION_TABS.map(([k, n]) => `<button type="button" class="chip ${k === "caption" ? "on" : ""}" data-t="${k}">${n}</button>`).join("")}</div>
+      <textarea name="caption" data-c="caption" maxlength="4000">${esc(p.caption)}</textarea>
+      <textarea name="caption_linkedin" data-c="caption_linkedin" maxlength="3000" hidden>${esc(p.caption_linkedin)}</textarea>
+      <textarea name="caption_tiktok" data-c="caption_tiktok" maxlength="2200" hidden>${esc(p.caption_tiktok)}</textarea>
+      <div class="sub" id="ctHint"></div></div>
+    <label id="liAsBox">LinkedIn account<select name="linkedin_as">${LINKEDIN_AS.map(([k, n]) => `<option value="${k}" ${p.linkedin_as === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
     <label>Call to action<input name="cta" value="${esc(p.cta)}" maxlength="300"></label>
     <label>Visual notes<input name="visual" value="${esc(p.visual)}" maxlength="500"></label>
     <div><div class="lbl" style="margin-bottom:6px">Post to</div><div class="checks">${PLATFORMS.map(([k, n]) => `<label><input type="checkbox" name="pl" value="${k}" ${plats.includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div>
@@ -214,7 +253,7 @@ function openPost(id, date) {
     $("#pk").querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { assetId = b.dataset.a || null; paint(); });
   };
   paint();
-  const read = () => { const f = $("#pf"); return { post_date: f.post_date.value, status: f.status.value, pillar: f.pillar.value, format: f.format.value, hook: f.hook.value, caption: f.caption.value, cta: f.cta.value, visual: f.visual.value, platforms: [...f.querySelectorAll('[name="pl"]:checked')].map((c) => c.value), asset_id: assetId }; };
+  const read = () => { const f = $("#pf"); return { post_date: f.post_date.value, status: f.status.value, pillar: f.pillar.value, format: f.format.value, hook: f.hook.value, caption: f.caption.value, caption_linkedin: f.caption_linkedin.value, caption_tiktok: f.caption_tiktok.value, linkedin_as: f.linkedin_as.value, cta: f.cta.value, visual: f.visual.value, platforms: [...f.querySelectorAll('[name="pl"]:checked')].map((c) => c.value), asset_id: assetId }; };
   $("#pf").onsubmit = async (e) => {
     e.preventDefault(); $("#pe").textContent = "";
     try {
@@ -224,7 +263,19 @@ function openPost(id, date) {
       closeD(); render(); toast("Saved");
     } catch (err) { $("#pe").textContent = err.message; }
   };
-  $("#cp").onclick = async () => { const d = read(); const t = d.caption + (d.cta ? "\n\n" + d.cta : ""); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Copy not allowed here"); } };
+  let tab = "caption";
+  const LIMITS = { caption: 4000, caption_linkedin: 3000, caption_tiktok: 2200 };
+  const showTab = () => {
+    $("#pf").querySelectorAll("[data-c]").forEach((t) => { t.hidden = t.dataset.c !== tab; });
+    $("#ct").querySelectorAll("[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+    $("#liAsBox").hidden = tab !== "caption_linkedin";
+    const n = $("#pf")[tab].value.length;
+    $("#ctHint").textContent = (tab === "caption" ? "Used for Facebook and Instagram." : "Leave empty to reuse the Facebook caption.") + ` ${n} of ${LIMITS[tab]} characters.`;
+  };
+  $("#ct").onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { tab = b.dataset.t; showTab(); } };
+  $("#pf").addEventListener("input", () => showTab());
+  showTab();
+  $("#cp").onclick = async () => { const d = read(); const text = d[tab] || d.caption; const t = text + (d.cta && tab === "caption" ? "\n\n" + d.cta : ""); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Copy not allowed here"); } };
   const dl = $("#dl"); if (dl) dl.onclick = async () => { if (!confirm("Delete this post?")) return; await api(`/api/admin/posts/${encodeURIComponent(id)}`, { method: "DELETE" }); S.posts = S.posts.filter((x) => x.id !== id); closeD(); render(); };
 }
 
@@ -345,6 +396,7 @@ function renderSite() {
       <label>Email address<input name="email" value="${esc(g.email)}" maxlength="120" type="email"></label>
       <label>Facebook page link<input name="facebook" value="${esc(g.facebook)}" maxlength="300" placeholder="https://facebook.com/..."></label>
       <label>Instagram link<input name="instagram" value="${esc(g.instagram)}" maxlength="300" placeholder="https://instagram.com/..."></label>
+      <label>LinkedIn link<input name="linkedin" value="${esc(g.linkedin)}" maxlength="300" placeholder="https://linkedin.com/company/..."></label>
       <label>TikTok link<input name="tiktok" value="${esc(g.tiktok)}" maxlength="300" placeholder="https://tiktok.com/@..."></label>
       <label>Footer line<input name="footer" value="${esc(g.footer)}" maxlength="160"></label>
       <div class="err" id="sete"></div>
@@ -367,7 +419,7 @@ function renderSite() {
   $("#setf").onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; $("#sete").textContent = "";
     const body = { hero_image: heroRef };
-    ["hero_line1", "hero_line2", "hero_lead", "hero_image_alt", "whatsapp", "email", "facebook", "instagram", "tiktok", "footer"].forEach((k) => { body[k] = f[k].value; });
+    ["hero_line1", "hero_line2", "hero_lead", "hero_image_alt", "whatsapp", "email", "facebook", "linkedin", "instagram", "tiktok", "footer"].forEach((k) => { body[k] = f[k].value; });
     try { S.site = await api("/api/admin/site/settings", { method: "PUT", body }); render(); toast("Saved"); } catch (err) { $("#sete").textContent = err.message; }
   };
   $("#addSv").onclick = () => openService(null);
@@ -534,3 +586,108 @@ async function loadAudit(reset) {
 }
 
 boot();
+
+/* ---------- today: what to do next ---------- */
+const goView = (v) => { S.view = v; document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x.dataset.v === v)); render(); };
+async function renderDashboard() {
+  const main = $("#main");
+  main.innerHTML = `<p class="sub">Loading...</p>`;
+  try { S.dash = await api("/api/admin/dashboard"); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (S.view !== "dashboard") return;
+  const d = S.dash, st = d.stats;
+  const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  main.innerHTML = `<div class="stack dash">
+    <section class="panel"><div class="lbl">Where you are</div><h2>${esc(d.stage)}</h2><p class="sub">${esc(d.note)}</p></section>
+    <section class="panel"><h2>Do these next</h2><div class="stack">${d.steps.map((s, i) => `<div class="item"><div class="it"><b>${i + 1}. ${esc(s.title)}</b><span class="sub">${esc(s.why)}</span></div><button class="btn sm" data-go="${esc(s.view)}">${esc(s.label)}</button></div>`).join("")}</div>
+      ${S.assistant && canManageTeam() ? `<div class="row2" style="margin-top:12px"><button class="btn" id="askNext">Ask the assistant what to focus on this week</button></div>` : ""}</section>
+    <section class="stats">${stat(st.enquiriesNew, "new enquiries")}${stat(st.postsReady, "posts ready this week")}${stat(st.leads, "organisations on your list")}${stat(st.leadsWon, "won")}${stat(st.tasksOpen, "open tasks")}${stat(st.tasksOverdue, "overdue")}</section></div>`;
+  main.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => goView(b.dataset.go));
+  const an = $("#askNext"); if (an) an.onclick = () => { S.chatDraft = "What should I focus on this week to grow the business?"; goView("assistant"); };
+}
+
+/* ---------- goals and tasks ---------- */
+const tasksOf = (gid) => S.tasks.filter((t) => t.goal_id === gid);
+function renderGoals() {
+  const manage = canManageTeam();
+  const gs = S.goals;
+  $("#main").innerHTML = `<div class="bar">${manage ? `<button class="btn pri" id="newGoal">+ New goal</button>` : ""}<span class="sub">A goal says where you want to be and by when. Break it into small tasks you can finish in a day.</span></div>
+  ${gs.length ? `<div class="stack">${gs.map((g) => {
+    const ts = tasksOf(g.id), done = ts.filter((t) => t.status === "done").length, pct = ts.length ? Math.round(done / ts.length * 100) : 0;
+    return `<section class="panel goal ${g.status !== "active" ? "off" : ""}" data-g="${esc(g.id)}">
+      <div class="gh"><div><h2>${esc(g.title)}</h2><div class="sub">${g.target ? esc(g.target) + " · " : ""}${g.due ? "by " + esc(lab(g.due)) : "no date"}${g.status !== "active" ? " · " + esc(g.status) : ""}</div>${g.why ? `<div class="sub">${esc(g.why)}</div>` : ""}</div>
+      ${manage ? `<button class="btn sm" data-edit="${esc(g.id)}">Edit</button>` : ""}</div>
+      <div class="prog"><div class="pb"><i style="width:${pct}%;background:#2fb673"></i></div><span class="sub">${done} of ${ts.length} tasks done</span></div>
+      <div class="stack">${ts.map((t) => `<label class="task ${t.status === "done" ? "done" : ""}"><input type="checkbox" data-t="${esc(t.id)}" ${t.status === "done" ? "checked" : ""}><span>${esc(t.title)}</span>${t.due ? `<span class="sub ${t.status !== "done" && t.due < isoToday() ? "late" : ""}">${esc(lab(t.due))}</span>` : ""}${manage ? `<button class="btn sm" data-del="${esc(t.id)}" title="Delete task">x</button>` : ""}</label>`).join("")}</div>
+      ${manage && g.status === "active" ? `<form class="addtask" data-add="${esc(g.id)}"><input name="title" placeholder="Add a small task" maxlength="200" required><input name="due" type="date"><button class="btn sm" type="submit">Add</button>${S.assistant ? `<button class="btn sm" type="button" data-ai="${esc(g.id)}">Suggest tasks</button>` : ""}</form><div class="err" data-e="${esc(g.id)}"></div><div data-sug="${esc(g.id)}"></div>` : ""}
+    </section>`;
+  }).join("")}</div>` : `<div class="empty-state">No goals yet.${manage ? " Start with one: for example, \"Win 3 paying clients by the end of March\"." : ""}</div>`}`;
+  const ng = $("#newGoal"); if (ng) ng.onclick = () => openGoal(null);
+  const main = $("#main");
+  main.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => openGoal(b.dataset.edit));
+  main.querySelectorAll("input[data-t]").forEach((c) => c.onchange = async () => {
+    try { const r = await api(`/api/admin/tasks/${encodeURIComponent(c.dataset.t)}`, { method: "PUT", body: { status: c.checked ? "done" : "todo" } }); S.tasks = S.tasks.map((t) => t.id === r.task.id ? r.task : t); renderGoals(); } catch (e) { toast(e.message); renderGoals(); }
+  });
+  main.querySelectorAll("[data-del]").forEach((b) => b.onclick = async (e) => { e.preventDefault(); try { await api(`/api/admin/tasks/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" }); S.tasks = S.tasks.filter((t) => t.id !== b.dataset.del); renderGoals(); } catch (er) { toast(er.message); } });
+  main.querySelectorAll("form[data-add]").forEach((f) => f.onsubmit = async (e) => {
+    e.preventDefault(); const gid = f.dataset.add;
+    try { const r = await api(`/api/admin/goals/${encodeURIComponent(gid)}/tasks`, { method: "POST", body: { title: f.title.value, due: f.due.value || null } }); S.tasks.push(...r.tasks); renderGoals(); } catch (er) { main.querySelector(`[data-e="${gid}"]`).textContent = er.message; }
+  });
+  main.querySelectorAll("[data-ai]").forEach((b) => b.onclick = () => suggestTasks(b.dataset.ai, b));
+}
+async function suggestTasks(gid, btn) {
+  const box = $(`[data-sug="${gid}"]`), err = $(`[data-e="${gid}"]`); err.textContent = "";
+  btn.disabled = true; btn.textContent = "Thinking...";
+  try {
+    const { tasks } = await api("/api/admin/ai/breakdown", { method: "POST", body: { goal_id: gid } });
+    box.innerHTML = `<div class="panel sug"><div class="lbl">Suggested tasks. Untick any you do not want.</div>${tasks.map((t, i) => `<label class="task"><input type="checkbox" checked data-i="${i}"><span>${esc(t.title)}</span>${t.due ? `<span class="sub">${esc(lab(t.due))}</span>` : ""}</label>`).join("")}<div class="row2"><button class="btn pri sm" id="keepSug">Add the ticked tasks</button><button class="btn sm" id="dropSug">Discard</button></div></div>`;
+    $("#dropSug").onclick = () => { box.innerHTML = ""; };
+    $("#keepSug").onclick = async () => {
+      const pick = [...box.querySelectorAll("input[data-i]:checked")].map((c) => tasks[Number(c.dataset.i)]);
+      if (!pick.length) { box.innerHTML = ""; return; }
+      try { const r = await api(`/api/admin/goals/${encodeURIComponent(gid)}/tasks`, { method: "POST", body: { tasks: pick } }); S.tasks.push(...r.tasks); renderGoals(); toast("Tasks added"); } catch (e) { err.textContent = e.message; }
+    };
+  } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; btn.textContent = "Suggest tasks"; }
+}
+function openGoal(id) {
+  const g = id ? S.goals.find((x) => x.id === id) : { title: "", why: "", target: "", due: "", status: "active" };
+  drawer(`<h2>${id ? "Edit goal" : "New goal"}</h2><form class="form" id="gf">
+  <label>Goal<input name="title" value="${esc(g.title)}" maxlength="200" required placeholder="Win 3 paying clients"></label>
+  <label>How you will know it worked<input name="target" value="${esc(g.target)}" maxlength="200" placeholder="3 signed projects"></label>
+  <div class="two"><label>Date<input type="date" name="due" value="${esc(g.due || "")}"></label>
+  <label>Status<select name="status">${["active", "done", "dropped"].map((s) => `<option ${g.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>
+  <label>Why it matters<textarea name="why" maxlength="500">${esc(g.why)}</textarea></label>
+  <div class="err" id="ge"></div><div class="row2"><button class="btn pri" type="submit">Save</button>${id ? `<button class="btn bad" type="button" id="gd">Delete goal and its tasks</button>` : ""}</div></form>`);
+  $("#gf").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try {
+      const r = await api(id ? `/api/admin/goals/${encodeURIComponent(id)}` : "/api/admin/goals", { method: id ? "PUT" : "POST", body: { title: f.title.value, target: f.target.value, due: f.due.value || null, status: f.status.value, why: f.why.value } });
+      const i = S.goals.findIndex((x) => x.id === r.goal.id); if (i >= 0) S.goals[i] = r.goal; else S.goals.unshift(r.goal);
+      closeD(); renderGoals();
+    } catch (er) { $("#ge").textContent = er.message; }
+  };
+  const gd = $("#gd"); if (gd) gd.onclick = async () => { if (!confirm("Delete this goal and all its tasks?")) return; await api(`/api/admin/goals/${encodeURIComponent(id)}`, { method: "DELETE" }); S.goals = S.goals.filter((x) => x.id !== id); S.tasks = S.tasks.filter((t) => t.goal_id !== id); closeD(); renderGoals(); };
+}
+
+/* ---------- assistant ---------- */
+function renderAssistant() {
+  const main = $("#main");
+  if (!canManageTeam()) { main.innerHTML = `<section class="panel"><h2>Assistant</h2><p class="sub">The assistant is for owners and admins.</p></section>`; return; }
+  if (!S.assistant) { main.innerHTML = `<section class="panel"><h2>Assistant is switched off</h2><p class="sub">Add your xAI key as a secret named <b>XAI_API_KEY</b> on the Worker in Cloudflare (Settings, Variables and Secrets), then reload. Optionally add <b>XAI_MODEL</b> to choose the model.</p></section>`; return; }
+  main.innerHTML = `<section class="panel chat"><div class="msgs" id="msgs"></div><form class="form" id="cf"><textarea name="q" placeholder="Ask about your leads, posts, enquiries or goals" maxlength="2000" rows="2"></textarea><div class="row2"><button class="btn pri" type="submit" id="cs">Ask</button><button class="btn sm" type="button" id="cc">Clear</button></div></form>
+  <p class="sub">It can read your leads, posts, enquiries and goals. It cannot change anything. What it reads is sent to xAI to answer you, and visitor contact details are never included.</p></section>`;
+  const paint = () => {
+    $("#msgs").innerHTML = S.chat.length ? S.chat.map((m) => `<div class="m ${m.role}"><div class="who">${m.role === "user" ? "You" : "Assistant"}</div><div class="tx">${esc(m.content).replace(/\n/g, "<br>")}</div></div>`).join("") : `<p class="sub">Try: "Which leads have I not followed up?", "What posts are due this week?", "Summarise my new enquiries."</p>`;
+    $("#msgs").scrollTop = 1e6;
+  };
+  paint();
+  const f = $("#cf"); if (S.chatDraft) { f.q.value = S.chatDraft; S.chatDraft = ""; }
+  $("#cc").onclick = () => { S.chat = []; paint(); };
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const q = f.q.value.trim(); if (!q) return;
+    S.chat.push({ role: "user", content: q }); f.q.value = ""; paint();
+    $("#cs").disabled = true; $("#cs").textContent = "Thinking...";
+    try { const r = await api("/api/admin/chat", { method: "POST", body: { messages: S.chat } }); S.chat.push({ role: "assistant", content: r.reply }); }
+    catch (er) { S.chat.push({ role: "assistant", content: "Sorry: " + er.message }); }
+    finally { $("#cs").disabled = false; $("#cs").textContent = "Ask"; if (S.view === "assistant") paint(); }
+  };
+}

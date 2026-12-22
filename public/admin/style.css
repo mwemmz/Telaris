@@ -118,3 +118,27 @@ a.btn{text-decoration:none;color:var(--ink);display:inline-block}
 label.inl{flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13px}
 .act{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--panel2);padding:2px 7px;border-radius:6px}
 .act.warn{color:var(--bad)}
+
+.guide{margin:12px 0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.guide summary{cursor:pointer;color:var(--mute)}
+.guide ul{margin:8px 0 2px;padding-left:18px}
+.guide li{margin:4px 0}
+.form textarea{width:100%;min-height:170px}
+.form .chips{margin-bottom:8px}
+@media (max-width:700px){
+  header.top{flex-wrap:wrap;gap:8px}
+  header.top nav{order:3;width:100%;overflow-x:auto;scrollbar-width:none}
+  header.top nav::-webkit-scrollbar{display:none}
+  header.top nav>*{flex:none}
+}
+
+.dash{max-width:860px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}.stat b{display:block;font-size:26px}.stat span{color:var(--mute);font-size:13px}
+.goal.off{opacity:.65}.gh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.gh h2{margin:0 0 4px}
+.task{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line);flex-direction:row;text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)}
+.task input{width:auto}.task span:first-of-type{flex:1}.task.done span:first-of-type{text-decoration:line-through;color:var(--mute)}.late{color:var(--bad)}
+.addtask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.addtask input[name=title]{flex:1;min-width:180px}
+.sug{margin-top:10px;background:var(--panel2)}
+.chat .msgs{max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.m{padding:10px 12px;border-radius:12px;background:var(--panel2);max-width:92%}.m.user{align-self:flex-end;background:#2c4aa8}.m .who{font-size:12px;color:var(--mute);margin-bottom:2px}.m.user .who{color:#cdd6f6}
+@media (max-width:700px){header.top nav{gap:2px}}

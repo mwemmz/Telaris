@@ -22,6 +22,7 @@
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <div class="err" id="authErr" role="alert"></div>
     <button class="btn pri" id="authBtn">Continue</button>
+    <button class="btn sm" type="button" id="forgot">Forgot password?</button>
   </form>
 </div>
 
@@ -29,11 +30,14 @@
   <header class="top">
     <div class="logo">Telaris <span>Hub</span></div>
     <nav id="nav">
-      <button data-v="calendar" class="on">Calendar</button>
+      <button data-v="dashboard" class="on">Today</button>
+      <button data-v="goals">Goals</button>
+      <button data-v="calendar">Calendar</button>
       <button data-v="library">Library</button>
       <button data-v="leads">Leads</button>
       <button data-v="inbox">Inbox <span class="cnt" id="inboxCnt" hidden></span></button>
       <button data-v="site">Website</button>
+      <button data-v="assistant">Assistant</button>
       <button data-v="security">Security</button>
       <a class="btn sm" href="/" target="_blank" rel="noopener">View site</a>
     </nav>

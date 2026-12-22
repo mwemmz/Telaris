@@ -45,5 +45,16 @@ r = await call(cb, A + "/site/settings", J("PUT", { hero_image: "asset:" + aAsse
 r = await call(cb, A + "/site/services/order", J("PUT", { ids: aSite.services.map((s) => s.id) })); ok(r.s === 400, "B cannot reorder A's services");
 r = await call(cb, A + "/posts", J("POST", { hook: "x", post_date: "2026-12-21", asset_id: aAsset.id })); ok(r.s === 400, "B cannot attach A's file to a post");
 r = await call(ca, A + "/site"); ok(r.body.services.length === aSite.services.length && r.body.services[0].title === aSite.services[0].title, "A's website content is unchanged");
+const goal = (await call(ca, A + "/goals", J("POST", { title: "A goal" }))).body.goal;
+const task = (await call(ca, A + `/goals/${goal.id}/tasks`, J("POST", { title: "A task" }))).body.tasks[0];
+r = await call(cb, A + "/goals"); ok(r.body.goals.length === 0 && r.body.tasks.length === 0, "B sees none of A's goals or tasks");
+r = await call(cb, A + `/goals/${goal.id}`, J("PUT", { title: "hacked" })); ok(r.s === 404, "B cannot edit A's goal");
+r = await call(cb, A + `/goals/${goal.id}`, { method: "DELETE" }); ok(r.s === 404, "B cannot delete A's goal");
+r = await call(cb, A + `/goals/${goal.id}/tasks`, J("POST", { title: "planted" })); ok(r.s === 404, "B cannot add a task to A's goal");
+r = await call(cb, A + `/tasks/${task.id}`, J("PUT", { status: "done" })); ok(r.s === 404, "B cannot change A's task");
+r = await call(cb, A + `/tasks/${task.id}`, { method: "DELETE" }); ok(r.s === 404, "B cannot delete A's task");
+r = await call(cb, A + "/dashboard"); ok(r.body.stats.leads === 0 && r.body.stats.tasksOpen === 0, "B's dashboard counts only B's data");
+r = await call(ca, A + "/goals"); ok(r.body.tasks.some((t) => t.id === task.id && t.status === "todo"), "A's task is unchanged");
+await call(ca, A + `/goals/${goal.id}`, { method: "DELETE" });
 console.log(`\n${pass} passed, ${failn} failed`);
 process.exit(failn ? 1 : 0);

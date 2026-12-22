@@ -11,6 +11,7 @@ const SOCIAL_HOSTS = {
   facebook: ["facebook.com", "fb.com", "fb.me"],
   instagram: ["instagram.com"],
   tiktok: ["tiktok.com"],
+  linkedin: ["linkedin.com", "lnkd.in"],
 };
 
 /* ---------- validation ---------- */
@@ -53,7 +54,7 @@ async function cleanSettings(env, wid, b) {
       case "hero_image": { const i = await cleanImage(env, wid, v); if (i === null) errors.push("That hero image is not allowed."); else out[k] = i; break; }
       case "whatsapp": { const d = str(v, 30).replace(/[\s+()-]/g, ""); if (d && !/^\d{8,15}$/.test(d)) errors.push("WhatsApp number: digits only, with country code, for example 260971234567."); else out[k] = d; break; }
       case "email": { const e = str(v, 120).toLowerCase(); if (e && !/^[^@\s<>"']+@[^@\s<>"']+\.[^@\s<>"']+$/.test(e)) errors.push("Email address is not valid."); else out[k] = e; break; }
-      case "facebook": case "instagram": case "tiktok": { const l = cleanSocial(k, v); if (l === null) errors.push(`${k}: use a full https link on ${SOCIAL_HOSTS[k][0]}.`); else out[k] = l; break; }
+      case "facebook": case "instagram": case "tiktok": case "linkedin": { const l = cleanSocial(k, v); if (l === null) errors.push(`${k}: use a full https link on ${SOCIAL_HOSTS[k][0]}.`); else out[k] = l; break; }
     }
   }
   return { out, errors };
@@ -100,7 +101,7 @@ function shape(site) {
   const g = site.settings;
   return {
     hero: { line1: g.hero_line1, line2: g.hero_line2, lead: g.hero_lead, image: imgUrl(g.hero_image), image_alt: g.hero_image_alt },
-    contact: { whatsapp: g.whatsapp || "", email: g.email || "", facebook: g.facebook || "", instagram: g.instagram || "", tiktok: g.tiktok || "" },
+    contact: { whatsapp: g.whatsapp || "", email: g.email || "", facebook: g.facebook || "", instagram: g.instagram || "", tiktok: g.tiktok || "", linkedin: g.linkedin || "" },
     footer: g.footer,
     services: site.services.filter((x) => x.visible).map((x) => ({
       title: x.title, body: x.body, image: imgUrl(x.image), image_alt: x.image_alt, size: x.size, style: x.style, link: x.link, link_label: x.link_label,
