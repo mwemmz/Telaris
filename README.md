@@ -72,6 +72,17 @@ Team members: owner and admins add people in Hub > Security > Team. Everything p
   What it reads is sent to xAI to produce an answer. Keep that in mind before putting private notes in leads. Each person can ask 30 questions per 15 minutes.
 - To test the assistant locally without a real key: `npx wrangler dev --port 8787 --local --var GROQ_API_KEY:test-groq-key-1234 --var GROQ_BASE_URL:http://127.0.0.1:8799`, then `npm test`. The tests start their own fake provider.
 
+## Appearance
+
+The Appearance button (the palette icon in the top bar) opens the look settings. They apply at once and are saved in that browser only, so a phone and a laptop can look different and nothing is stored on the server.
+
+- **Theme:** Dusk (the default), Graphite, Forest, Daylight, Paper, or Match my device (light or dark with the device).
+- **Accent colour:** eight presets or any colour you pick. If a colour would make button text hard to read, it is darkened a little automatically.
+- **Page width:** Contained, Wide (default) or Edge to edge.
+- **Spacing:** Comfortable or Compact.
+
+To add a palette, add one `[data-pal=name]` block to `public/admin/style.css` (copy an existing one, it must define the same variables) and one line to `PALETTES` in `public/admin/theme.js`. `npm test` checks that every palette defines the full set.
+
 ## Projects: working on client work together
 
 The **Projects** tab is for work you do with other people.

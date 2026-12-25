@@ -99,6 +99,32 @@ $("#authForm").addEventListener("submit", async (e) => {
     await afterAuth();
   } catch (err) { $("#authErr").textContent = err.message; }
 });
+/* ---------- appearance: palette, accent, width, spacing (saved in this browser) ---------- */
+function openAppearance() {
+  const T = window.HubTheme, cur = T.get(), here = document.documentElement.getAttribute("data-pal");
+  const pal = (p) => `<button class="pal ${cur.pal === p.id ? "on" : ""}" data-pal="${p.id}" data-set="pal:${p.id}" aria-pressed="${cur.pal === p.id}"><span class="pv"><i></i><i></i><b></b></span><span class="pn">${esc(p.name)}</span><span class="pk">${p.dark ? "Dark" : "Light"}</span></button>`;
+  const seg = (key, list, val) => `<div class="seg" role="group">${list.map(([k, n]) => `<button type="button" class="${val === k ? "on" : ""}" data-set="${key}:${k}" aria-pressed="${val === k}">${esc(n)}</button>`).join("")}</div>`;
+  const isPreset = T.ACCENTS.some((a) => a[1] === cur.accent);
+  drawer(`<h2>Appearance</h2><p class="sub">Changes apply straight away. They are saved in this browser only, so a phone or another computer keeps its own look.</p>
+  <div class="ap">
+    <div><h3>Theme</h3><div class="pals">${T.PALETTES.map(pal).join("")}
+      <button class="pal auto ${cur.pal === "auto" ? "on" : ""}" data-set="pal:auto" aria-pressed="${cur.pal === "auto"}"><span class="pv"><i></i><i></i><b></b></span><span class="pn">Match my device</span></button></div></div>
+    <div><h3>Accent colour</h3><div class="accs">
+      <button type="button" class="sw def ${cur.accent ? "" : "on"}" data-pal="${esc(here)}" data-set="accent:" title="Theme default" aria-label="Theme default accent" aria-pressed="${!cur.accent}"></button>
+      ${T.ACCENTS.map(([n, c]) => `<button type="button" class="sw ${cur.accent === c ? "on" : ""}" style="--c:${c}" data-set="accent:${c}" title="${esc(n)}" aria-label="${esc(n)}" aria-pressed="${cur.accent === c}"></button>`).join("")}
+      <label class="cust" title="Pick your own colour"><input type="color" id="accCustom" value="${cur.accent || "#4a68d4"}" aria-label="Pick your own accent colour"></label>
+    </div>${cur.accent && !isPreset ? `<p class="note">Custom colour ${esc(cur.accent)}</p>` : ""}</div>
+    <div><h3>Page width</h3>${seg("width", T.WIDTHS, cur.width)}<p class="note">Contained suits a laptop. Edge to edge uses every pixel of a big monitor.</p></div>
+    <div><h3>Spacing</h3>${seg("density", T.DENSITIES, cur.density)}</div>
+    <div class="row2"><button class="btn" type="button" id="apReset">Back to the default look</button></div>
+  </div>`);
+  const redo = () => { const y = $("#dr").scrollTop; openAppearance(); $("#dr").scrollTop = y; };
+  $("#dr").querySelectorAll("[data-set]").forEach((b) => b.onclick = () => { const i = b.dataset.set.indexOf(":"); T.set({ [b.dataset.set.slice(0, i)]: b.dataset.set.slice(i + 1) }); redo(); });
+  $("#accCustom").oninput = (e) => { T.set({ accent: e.target.value }); };
+  $("#accCustom").onchange = redo;
+  $("#apReset").onclick = () => { T.reset(); redo(); };
+}
+$("#appear").onclick = openAppearance;
 $("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; S.goals = []; S.tasks = []; S.chat = []; S.dash = null; S.projects = []; S.projId = null; S.proj = null; S.team = null; showAuth(false); };
 
 // After login: a temporary password must be replaced before anything else loads.
@@ -110,7 +136,7 @@ async function afterAuth() {
 }
 function showForce() {
   $("#auth").hidden = true; $("#app").hidden = false; $("#nav").hidden = true;
-  $("#whoName").textContent = S.user.workspace + " · " + S.user.name;
+  $("#whoName").textContent = $("#whoName").title = S.user.workspace + " · " + S.user.name;
   $("#main").innerHTML = `<section class="panel" style="max-width:460px;margin:30px auto"><h2>Choose your own password</h2>
     <p class="sub">You signed in with a temporary password. Set a new one (12 characters or more) to continue.</p>
     <form class="form" id="fpw" autocomplete="off"><label>Temporary password<input name="current" type="password" autocomplete="current-password" required></label>
@@ -124,11 +150,11 @@ function showForce() {
 
 async function loadAll() {
   const [me, p, a, l, q, w, g] = await Promise.all([api("/api/admin/me"), api("/api/admin/posts"), api("/api/admin/assets"), api("/api/admin/leads"), api("/api/admin/enquiries"), api("/api/admin/site"), api("/api/admin/goals")]);
-  S.user = me.user; S.assistant = me.assistant; S.posts = p.posts; S.assets = a.assets; S.leads = l.leads; S.enquiries = q.enquiries; S.site = w; S.goals = g.goals; S.tasks = g.tasks;
+  S.user = me.user; S.assistant = me.assistant; S.assistantProvider = me.assistant_provider || ""; S.posts = p.posts; S.assets = a.assets; S.leads = l.leads; S.enquiries = q.enquiries; S.site = w; S.goals = g.goals; S.tasks = g.tasks;
 }
 function showApp() {
   $("#auth").hidden = true; $("#app").hidden = false;
-  $("#whoName").textContent = S.user.workspace + " · " + S.user.name;
+  $("#whoName").textContent = $("#whoName").title = S.user.workspace + " · " + S.user.name;
   render();
 }
 $("#nav").addEventListener("click", (e) => {
@@ -597,12 +623,17 @@ async function renderDashboard() {
   if (S.view !== "dashboard") return;
   const d = S.dash, st = d.stats;
   const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
-  main.innerHTML = `<div class="stack dash">
-    ${workCard(nx)}
-    <section class="panel"><div class="lbl">Where you are</div><h2>${esc(d.stage)}</h2><p class="sub">${esc(d.note)}</p></section>
-    <section class="panel"><h2>Do these next</h2><div class="stack">${d.steps.map((s, i) => `<div class="item"><div class="it"><b>${i + 1}. ${esc(s.title)}</b><span class="sub">${esc(s.why)}</span></div><button class="btn sm" data-go="${esc(s.view)}">${esc(s.label)}</button></div>`).join("")}</div>
-      ${S.assistant && canManageTeam() ? `<div class="row2" style="margin-top:12px"><button class="btn" id="askNext">Ask the assistant what to focus on this week</button></div>` : ""}</section>
-    <section class="stats">${stat(st.enquiriesNew, "new enquiries")}${stat(st.postsReady, "posts ready this week")}${stat(st.leads, "organisations on your list")}${stat(st.leadsWon, "won")}${stat(st.tasksOpen, "open tasks")}${stat(st.tasksOverdue, "overdue")}</section></div>`;
+  const work = workCard(nx);
+  main.innerHTML = `<div class="dash">
+    <div class="dcl">
+      <section class="panel s-stage"><div class="lbl">Where you are</div><h2>${esc(d.stage)}</h2><p class="sub">${esc(d.note)}</p></section>
+      <section class="panel s-steps"><h2>Do these next</h2><div class="stack">${d.steps.map((s, i) => `<div class="item"><div class="it"><b>${i + 1}. ${esc(s.title)}</b><span class="sub">${esc(s.why)}</span></div><button class="btn sm" data-go="${esc(s.view)}">${esc(s.label)}</button></div>`).join("")}</div>
+        ${S.assistant && canManageTeam() ? `<div class="row2" style="margin-top:12px"><button class="btn" id="askNext">Ask the assistant what to focus on this week</button></div>` : ""}</section>
+    </div>
+    <div class="dcr">
+      ${work ? `<div class="stack s-work">${work}</div>` : ""}
+      <section class="stats s-stats">${stat(st.enquiriesNew, "new enquiries")}${stat(st.postsReady, "posts ready this week")}${stat(st.leads, "organisations on your list")}${stat(st.leadsWon, "won")}${stat(st.tasksOpen, "open tasks")}${stat(st.tasksOverdue, "overdue")}</section>
+    </div></div>`;
   main.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => goView(b.dataset.go));
   main.querySelectorAll("[data-work]").forEach((b) => b.onclick = () => { const [pid, rid] = b.dataset.work.split("|"); openProjectPage(pid, rid); });
   const an = $("#askNext"); if (an) an.onclick = () => { S.chatDraft = "What should I focus on this week to grow the business?"; goView("assistant"); };
@@ -886,7 +917,7 @@ function renderAssistant() {
   if (!canManageTeam()) { main.innerHTML = `<section class="panel"><h2>Assistant</h2><p class="sub">The assistant is for owners and admins.</p></section>`; return; }
   if (!S.assistant) { main.innerHTML = `<section class="panel"><h2>Assistant is switched off</h2><p class="sub">Add your Groq key as a secret named <b>GROQ_API_KEY</b> on the Worker in Cloudflare (Settings, Variables and Secrets), then reload. Optionally add <b>GROQ_MODEL</b> to choose the model. An xAI key also works, as <b>XAI_API_KEY</b>.</p></section>`; return; }
   main.innerHTML = `<section class="panel chat"><div class="msgs" id="msgs"></div><form class="form" id="cf"><textarea name="q" placeholder="Ask about your leads, posts, enquiries or goals" maxlength="2000" rows="2"></textarea><div class="row2"><button class="btn pri" type="submit" id="cs">Ask</button><button class="btn sm" type="button" id="cc">Clear</button></div></form>
-  <p class="sub">It can read your leads, posts, enquiries and goals. It cannot change anything. What it reads is sent to xAI to answer you, and visitor contact details are never included.</p></section>`;
+  <p class="sub">It can read your leads, posts, enquiries and goals. It cannot change anything. What it reads is sent to ${esc(S.assistantProvider || "the AI provider")} to answer you, and visitor contact details are never included.</p></section>`;
   const paint = () => {
     $("#msgs").innerHTML = S.chat.length ? S.chat.map((m) => `<div class="m ${m.role}"><div class="who">${m.role === "user" ? "You" : "Assistant"}</div><div class="tx">${esc(m.content).replace(/\n/g, "<br>")}</div></div>`).join("") : `<p class="sub">Try: "Which leads have I not followed up?", "What posts are due this week?", "Summarise my new enquiries."</p>`;
     $("#msgs").scrollTop = 1e6;

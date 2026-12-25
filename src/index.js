@@ -436,7 +436,7 @@ export default {
       // A temporary password must be replaced before anything else works.
       if (u.must_change && !["/me", "/password", "/logout"].includes(a)) return json({ error: "Please set a new password first.", must_change: true }, 403);
 
-      if (a === "/me" && method === "GET") return json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES, assistant: chat.chatEnabled(env) });
+      if (a === "/me" && method === "GET") return json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES, assistant: chat.chatEnabled(env), assistant_provider: chat.providerName(env) });
       if (a === "/password" && method === "POST") return changePassword(req, env, url, u);
       if (a === "/audit" && method === "GET") return team.listAudit(env, u, url);
       if (a === "/users" && method === "GET") return team.listUsers(env, u);

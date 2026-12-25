@@ -107,6 +107,7 @@ async function callModel(env, body) {
 
 const off = () => fail(503, "The assistant is switched off. Add the GROQ_API_KEY secret to the Worker (see the README).");
 export const chatEnabled = (env) => provider(env) !== null;
+export const providerName = (env) => { const p = provider(env); return p ? p.name : null; };
 
 async function throttle(env, req, u) {
   const key = "chat:" + u.id;
