@@ -151,6 +151,7 @@ function showForce() {
 async function loadAll() {
   const [me, p, a, l, q, w, g] = await Promise.all([api("/api/admin/me"), api("/api/admin/posts"), api("/api/admin/assets"), api("/api/admin/leads"), api("/api/admin/enquiries"), api("/api/admin/site"), api("/api/admin/goals")]);
   S.user = me.user; S.assistant = me.assistant; S.assistantProvider = me.assistant_provider || ""; S.posts = p.posts; S.assets = a.assets; S.leads = l.leads; S.enquiries = q.enquiries; S.site = w; S.goals = g.goals; S.tasks = g.tasks;
+  S.posterKit = canManageTeam() ? await api("/api/admin/library/posters").catch(() => null) : null;
 }
 function showApp() {
   $("#auth").hidden = true; $("#app").hidden = false;
@@ -171,13 +172,30 @@ function render() {
 const statusOf = (p) => p.status;
 const CAPTION_TABS = [["caption", "Facebook and Instagram"], ["caption_linkedin", "LinkedIn"], ["caption_tiktok", "TikTok"]];
 
+/* ---------- the six Telaris posters that ship with the site ---------- */
+function posterBanner() {
+  const k = S.posterKit;
+  if (!k || !k.pending) return "";
+  return `<section class="kit"><div><b>The ${k.total} Telaris posters are ready to add</b><span class="sub">${k.in_library < k.total ? "They go into the Library, then onto the posts they belong to. " : "Some posts still have no image. "}A post that already has an image is left alone.</span></div><button class="btn pri" id="kitBtn">Add the posters</button></section>`;
+}
+function bindPosterKit() {
+  const b = $("#kitBtn"); if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = "Adding...";
+    try {
+      const r = await api("/api/admin/library/posters", { method: "POST" });
+      await loadAll(); render();
+      toast(r.skipped.length ? "Added " + r.added + ", linked " + r.linked + ". Skipped: " + r.skipped.join("; ") : "Added " + r.added + " poster(s) and put " + r.linked + " on posts");
+    } catch (e) { b.disabled = false; b.textContent = "Add the posters"; toast(e.message); }
+  };
+}
 function renderCalendar() {
   const main = $("#main");
   const list = S.posts.filter((p) => (S.fp === "All" || p.pillar === S.fp) && (S.fs === "All" || p.status === S.fs));
   const cnt = { Idea: 0, Designed: 0, Scheduled: 0, Posted: 0 }; S.posts.forEach((p) => cnt[p.status]++);
   const cols = { Idea: "#3a465c", Designed: "#2c5bd6", Scheduled: "#e0b020", Posted: "#2fb673" };
   const total = S.posts.length || 1;
-  let h = `<div class="bar">
+  let h = posterBanner() + `<div class="bar">
     <div class="seg" id="calSeg"><button data-c="cards" class="${S.cal === "cards" ? "on" : ""}">Cards</button><button data-c="month" class="${S.cal === "month" ? "on" : ""}">Month</button></div>
     <div class="chips" id="fp"><span class="lbl">Pillar</span>${["All", ...PILLARS].map((x) => `<button class="chip ${S.fp === x ? "on" : ""}" data-x="${esc(x)}">${esc(x)}</button>`).join("")}</div>
     <div class="chips" id="fs"><span class="lbl">Status</span>${["All", ...STATUS].map((x) => `<button class="chip ${S.fs === x ? "on" : ""}" data-x="${x}">${x}</button>`).join("")}</div>
@@ -196,6 +214,7 @@ function renderCalendar() {
     h += list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<p class="sub">No posts match these filters.</p>`;
   } else h += monthView(list);
   main.innerHTML = h;
+  bindPosterKit();
   $("#calSeg").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.cal = b.dataset.c; render(); } };
   $("#fp").onclick = (e) => { const b = e.target.closest(".chip"); if (b) { S.fp = b.dataset.x; render(); } };
   $("#fs").onclick = (e) => { const b = e.target.closest(".chip"); if (b) { S.fs = b.dataset.x; render(); } };
@@ -308,9 +327,10 @@ function openPost(id, date) {
 /* ---------- library ---------- */
 function renderLibrary() {
   const used = {}; S.posts.forEach((p) => { if (p.asset_id) (used[p.asset_id] = used[p.asset_id] || []).push(p); });
-  $("#main").innerHTML = `<div class="drop" id="drop"><p style="margin:0 0 10px">Drop images or videos here (JPG, PNG, WebP, GIF, MP4, MOV, up to 95 MB each)</p>
+  $("#main").innerHTML = `${posterBanner()}<div class="drop" id="drop"><p style="margin:0 0 10px">Drop images or videos here (JPG, PNG, WebP, GIF, MP4, MOV, up to 95 MB each)</p>
     <input type="file" id="files" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"></div>
     ${S.assets.length ? `<div class="lib">${S.assets.map((a) => `<button class="li" data-k="${esc(a.id)}"><div class="th">${mediaTag(a)}</div><div class="cb"><h3>${esc(a.name)}</h3>${used[a.id] ? `<span class="use">Used: ${used[a.id].map((p) => esc(lab(p.post_date))).join(", ")}</span>` : '<span class="un">Not used yet</span>'}</div></button>`).join("")}</div>` : `<div class="empty-state">Nothing here yet. Upload your posters and videos.</div>`}`;
+  bindPosterKit();
   const up = async (files) => {
     if (!files.length) return;
     const fd = new FormData(); [...files].forEach((f) => fd.append("file", f));

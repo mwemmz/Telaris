@@ -5,6 +5,7 @@ import * as cms from "./cms.js";
 import * as goals from "./goals.js";
 import * as projects from "./projects.js";
 import * as chat from "./chat.js";
+import * as posters from "./posters.js";
 
 const PILLARS = ["Service", "Tip", "Work", "Behind the scenes", "Brand", "Start"];
 const POST_STATUS = ["Idea", "Designed", "Scheduled", "Posted"];
@@ -451,6 +452,8 @@ export default {
       if (m && method === "PUT") return updatePost(req, env, u, m[1]);
       if (m && method === "DELETE") return deletePost(req, env, u, m[1]);
 
+      if (a === "/library/posters" && method === "GET") return posters.status(env, u);
+      if (a === "/library/posters" && method === "POST") return posters.importPosters(req, env, u);
       if (a === "/assets" && method === "GET") return listAssets(env, u);
       if (a === "/assets" && method === "POST") return uploadAssets(req, env, u);
       m = a.match(new RegExp("^/assets/" + ID + "/file$"));
