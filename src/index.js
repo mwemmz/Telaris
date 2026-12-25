@@ -3,6 +3,7 @@ import { json, fail, uid, hex, sha256, safeEqual, readJson, str, oneOf, isDate, 
 import * as team from "./team.js";
 import * as cms from "./cms.js";
 import * as goals from "./goals.js";
+import * as projects from "./projects.js";
 import * as chat from "./chat.js";
 
 const PILLARS = ["Service", "Tip", "Work", "Behind the scenes", "Brand", "Start"];
@@ -435,7 +436,7 @@ export default {
       // A temporary password must be replaced before anything else works.
       if (u.must_change && !["/me", "/password", "/logout"].includes(a)) return json({ error: "Please set a new password first.", must_change: true }, 403);
 
-      if (a === "/me" && method === "GET") return json({ user: { name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES, assistant: chat.chatEnabled(env) });
+      if (a === "/me" && method === "GET") return json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, workspace: u.workspace, must_change: !!u.must_change }, pillars: PILLARS, stages: LEAD_STAGES, assistant: chat.chatEnabled(env) });
       if (a === "/password" && method === "POST") return changePassword(req, env, url, u);
       if (a === "/audit" && method === "GET") return team.listAudit(env, u, url);
       if (a === "/users" && method === "GET") return team.listUsers(env, u);
@@ -475,6 +476,27 @@ export default {
       m = a.match(new RegExp("^/tasks/" + ID + "$"));
       if (m && method === "PUT") return goals.updateTask(req, env, u, m[1]);
       if (m && method === "DELETE") return goals.deleteTask(req, env, u, m[1]);
+      /* shared projects */
+      if (a === "/projects" && method === "GET") return projects.listProjects(env, u);
+      if (a === "/projects" && method === "POST") return projects.createProject(req, env, u);
+      if (a === "/projects/next" && method === "GET") return projects.nextWork(env, u);
+      m = a.match(new RegExp("^/projects/" + ID + "$"));
+      if (m && method === "GET") return projects.getProject(env, u, m[1]);
+      if (m && method === "PUT") return projects.updateProject(req, env, u, m[1]);
+      if (m && method === "DELETE") return projects.deleteProject(req, env, u, m[1]);
+      m = a.match(new RegExp("^/projects/" + ID + "/members$"));
+      if (m && method === "POST") return projects.addMember(req, env, u, m[1]);
+      m = a.match(new RegExp("^/projects/" + ID + "/members/" + ID + "$"));
+      if (m && method === "DELETE") return projects.removeMember(req, env, u, m[1], m[2]);
+      m = a.match(new RegExp("^/projects/" + ID + "/requests$"));
+      if (m && method === "POST") return projects.createRequest(req, env, u, m[1]);
+      m = a.match(new RegExp("^/projects/" + ID + "/comments$"));
+      if (m && method === "POST") return projects.addComment(req, env, u, m[1]);
+      m = a.match(new RegExp("^/requests/" + ID + "$"));
+      if (m && method === "PUT") return projects.updateRequest(req, env, u, m[1]);
+      if (m && method === "DELETE") return projects.deleteRequest(req, env, u, m[1]);
+      m = a.match(new RegExp("^/comments/" + ID + "$"));
+      if (m && method === "DELETE") return projects.deleteComment(req, env, u, m[1]);
       if (a === "/ai/breakdown" && method === "POST") return chat.breakDown(req, env, u);
       if (a === "/chat" && method === "POST") return chat.chat(req, env, u);
 

@@ -6,7 +6,7 @@ import { json, fail, uid, readJson, str, oneOf, isUuid, safeEqual, audit, hashPa
 //   editor: calendar, library, leads, inbox and website; cannot see or manage people or the audit trail
 const ASSIGNABLE = ["admin", "editor"];
 const MIN_PASSWORD = 12;
-const AREAS = ["login", "user", "password", "site", "post", "lead", "asset", "enquiry", "setup", "goal", "task", "chat", "ai"];
+const AREAS = ["login", "user", "password", "site", "post", "lead", "asset", "enquiry", "setup", "goal", "task", "chat", "ai", "project", "request", "comment"];
 const canManage = (u) => u.role === "owner" || u.role === "admin";
 const noAccess = () => fail(403, "You do not have access to this.");
 

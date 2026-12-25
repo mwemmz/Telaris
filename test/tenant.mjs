@@ -38,6 +38,18 @@ r = await call(cb, A + `/posts/${aPosts[0].id}`, { method: "DELETE" }); r = awai
 r = await call(cb, A + `/leads/${lead.id}`, J("PUT", { org: "hacked" })); ok(r.s === 404, "B cannot edit A's lead");
 r = await call(cb, A + `/assets/${aAsset.id}/file`); ok(r.s === 404, "B cannot read A's file");
 r = await call(cb, A + `/assets/${aAsset.id}`, { method: "DELETE" }); ok(r.s === 404, "B cannot delete A's file");
+{
+  const pa = await call(ca, A + "/projects", J("POST", { name: "Tenant project" }));
+  const pid = pa.body.project.id;
+  const qa = await call(ca, A + `/projects/${pid}/requests`, J("POST", { title: "Tenant request" }));
+  r = await call(cb, A + "/projects"); ok(r.body.projects.length === 0, "B sees none of A's projects");
+  r = await call(cb, A + `/projects/${pid}`); ok(r.s === 404, "B cannot open A's project");
+  r = await call(cb, A + `/projects/${pid}/requests`, J("POST", { title: "x" })); ok(r.s === 404, "B cannot add a request to A's project");
+  r = await call(cb, A + `/projects/${pid}/comments`, J("POST", { body: "x" })); ok(r.s === 404, "B cannot comment on A's project");
+  r = await call(cb, A + `/requests/${qa.body.request.id}`, J("PUT", { status: "done" })); ok(r.s === 404, "B cannot change A's request");
+  r = await call(cb, A + `/projects/${pid}`, { method: "DELETE" }); ok(r.s === 404, "B cannot delete A's project");
+  r = await call(ca, A + `/projects/${pid}`, { method: "DELETE" });
+}
 r = await call(cb, A + `/site/services/${aSite.services[0].id}`, J("PUT", { title: "hacked" })); ok(r.s === 404, "B cannot edit A's service");
 r = await call(cb, A + `/site/services/${aSite.services[0].id}`, { method: "DELETE" }); ok(r.s === 404, "B cannot delete A's service");
 r = await call(cb, A + "/site/services", J("POST", { title: "mine", image: "asset:" + aAsset.id })); ok(r.s === 400, "B cannot put A's file on B's website");

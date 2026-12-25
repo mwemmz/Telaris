@@ -10,7 +10,7 @@ const LINKEDIN_AS = [["page", "Company page"], ["personal", "Personal profile"],
 const DN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const S = { view: "dashboard", goals: [], tasks: [], dash: null, chat: [], cal: "cards", fp: "All", fs: "All", posts: [], assets: [], leads: [], enquiries: [], site: null, user: null };
+const S = { view: "dashboard", projects: [], projId: null, proj: null, team: null, tl: 14, openReq: null, goals: [], tasks: [], dash: null, chat: [], cal: "cards", fp: "All", fs: "All", posts: [], assets: [], leads: [], enquiries: [], site: null, user: null };
 
 // All user-supplied text goes through esc() before it is placed in HTML.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -99,7 +99,7 @@ $("#authForm").addEventListener("submit", async (e) => {
     await afterAuth();
   } catch (err) { $("#authErr").textContent = err.message; }
 });
-$("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; S.goals = []; S.tasks = []; S.chat = []; S.dash = null; showAuth(false); };
+$("#logout").onclick = async () => { await api("/api/admin/logout", { method: "POST" }).catch(() => {}); S.posts = []; S.assets = []; S.leads = []; S.enquiries = []; S.site = null; S.goals = []; S.tasks = []; S.chat = []; S.dash = null; S.projects = []; S.projId = null; S.proj = null; S.team = null; showAuth(false); };
 
 // After login: a temporary password must be replaced before anything else loads.
 async function afterAuth() {
@@ -133,12 +133,12 @@ function showApp() {
 }
 $("#nav").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
-  S.view = b.dataset.v; document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x === b)); render();
+  S.view = b.dataset.v; S.projId = null; S.proj = null; document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x === b)); render();
 });
 
 /* ---------- render ---------- */
 function render() {
-  ({ dashboard: renderDashboard, goals: renderGoals, assistant: renderAssistant, calendar: renderCalendar, library: renderLibrary, leads: renderLeads, inbox: renderInbox, site: renderSite, security: renderSecurity })[S.view]();
+  ({ dashboard: renderDashboard, projects: renderProjects, goals: renderGoals, assistant: renderAssistant, calendar: renderCalendar, library: renderLibrary, leads: renderLeads, inbox: renderInbox, site: renderSite, security: renderSecurity })[S.view]();
   const n = S.enquiries.filter((e) => e.status === "New").length, c = $("#inboxCnt");
   c.hidden = !n; c.textContent = n;
 }
@@ -592,17 +592,229 @@ const goView = (v) => { S.view = v; document.querySelectorAll("#nav button").for
 async function renderDashboard() {
   const main = $("#main");
   main.innerHTML = `<p class="sub">Loading...</p>`;
-  try { S.dash = await api("/api/admin/dashboard"); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  let nx = null;
+  try { [S.dash, nx] = await Promise.all([api("/api/admin/dashboard"), api("/api/admin/projects/next").catch(() => null)]); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   if (S.view !== "dashboard") return;
   const d = S.dash, st = d.stats;
   const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
   main.innerHTML = `<div class="stack dash">
+    ${workCard(nx)}
     <section class="panel"><div class="lbl">Where you are</div><h2>${esc(d.stage)}</h2><p class="sub">${esc(d.note)}</p></section>
     <section class="panel"><h2>Do these next</h2><div class="stack">${d.steps.map((s, i) => `<div class="item"><div class="it"><b>${i + 1}. ${esc(s.title)}</b><span class="sub">${esc(s.why)}</span></div><button class="btn sm" data-go="${esc(s.view)}">${esc(s.label)}</button></div>`).join("")}</div>
       ${S.assistant && canManageTeam() ? `<div class="row2" style="margin-top:12px"><button class="btn" id="askNext">Ask the assistant what to focus on this week</button></div>` : ""}</section>
     <section class="stats">${stat(st.enquiriesNew, "new enquiries")}${stat(st.postsReady, "posts ready this week")}${stat(st.leads, "organisations on your list")}${stat(st.leadsWon, "won")}${stat(st.tasksOpen, "open tasks")}${stat(st.tasksOverdue, "overdue")}</section></div>`;
   main.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => goView(b.dataset.go));
+  main.querySelectorAll("[data-work]").forEach((b) => b.onclick = () => { const [pid, rid] = b.dataset.work.split("|"); openProjectPage(pid, rid); });
   const an = $("#askNext"); if (an) an.onclick = () => { S.chatDraft = "What should I focus on this week to grow the business?"; goView("assistant"); };
+}
+
+/* ---------- projects: working on things together ---------- */
+const PSTAT = [["planning", "Planning"], ["active", "Active"], ["paused", "Paused"], ["done", "Done"]];
+const RSTAT = [["open", "To do"], ["active", "In progress"], ["blocked", "Blocked"], ["done", "Done"]];
+const rlabel = (s) => (RSTAT.find((x) => x[0] === s) || [0, s])[1];
+const plabel = (s) => (PSTAT.find((x) => x[0] === s) || [0, s])[1];
+const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const addDays = (iso, n) => { const d = pd(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dayDiff = (a, b) => Math.round((pd(a) - pd(b)) / 86400000);
+const when = (ts) => { const d = new Date(String(ts).replace(" ", "T") + "Z"); return isNaN(d) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+const isLate = (r) => r.status !== "done" && r.due && r.due < isoToday();
+const openProjectPage = (id, reqId) => { S.projId = id; S.openReq = reqId || null; goView("projects"); };
+const railOf = (parts) => {
+  const t = parts.reduce((n, x) => n + x[1], 0);
+  return `<span class="rail ${t ? "" : "empty"}">${parts.filter((x) => x[1]).map(([k, n]) => `<i class="sg-${k}" style="flex:${n}"></i>`).join("")}</span>`;
+};
+const avStack = (names) => String(names || "").split("|").filter(Boolean).slice(0, 4).map((n) => `<span class="av sm" title="${esc(n)}">${esc(initials(n))}</span>`).join("");
+
+async function renderProjects() {
+  if (S.projId) return renderProject();
+  const main = $("#main"), manage = canManageTeam();
+  main.innerHTML = `<p class="sub">Loading...</p>`;
+  try { S.projects = (await api("/api/admin/projects")).projects; } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (S.view !== "projects" || S.projId) return;
+  main.innerHTML = `<div class="bar">${manage ? `<button class="btn pri" id="newProj">+ New project</button>` : ""}<span class="sub">One project per piece of client work. Add the people on it, split it into requests, and keep the talk in one place.</span></div>
+  ${S.projects.length ? `<div class="ledger">${S.projects.map((p) => {
+    const total = p.open_requests + p.done_requests, todo = Math.max(0, p.open_requests - p.active_requests - p.blocked_requests);
+    return `<button class="lrow ${p.status === "done" ? "off" : ""}" data-p="${esc(p.id)}">
+      <span class="ln"><b>${esc(p.name)}</b><span class="sub">${p.client ? esc(p.client) : "No client named"}</span></span>
+      ${railOf([["done", p.done_requests], ["active", p.active_requests], ["blocked", p.blocked_requests], ["todo", todo]])}
+      <span class="lc sub">${p.done_requests} of ${total} done${p.late_requests ? ` · <span class="late">${p.late_requests} late</span>` : ""}</span>
+      <span class="avs">${avStack(p.member_names)}</span>
+      <span class="ld sub">${p.due ? esc(lab(p.due)) : "No date"}</span>
+      <span class="chip">${esc(plabel(p.status))}</span></button>`;
+  }).join("")}</div>` : `<div class="empty-state">${manage ? "No projects yet. Start with a client you are working for, then add the people who will work on it with you." : "You are not in any project yet. The owner or an admin adds you to a project."}</div>`}`;
+  main.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => { S.projId = b.dataset.p; renderProjects(); });
+  const np = $("#newProj"); if (np) np.onclick = () => openProjectForm(null);
+}
+
+function openProjectForm(p) {
+  const x = p || { name: "", client: "", brief: "", status: "active", due: "" };
+  drawer(`<h2>${p ? "Edit project" : "New project"}</h2><form class="form" id="pjf">
+  <label>Project name<input name="name" value="${esc(x.name)}" maxlength="120" required placeholder="Member portal for a client"></label>
+  <label>Client<input name="client" value="${esc(x.client)}" maxlength="120" placeholder="Who is this for"></label>
+  <div class="two"><label>Due<input type="date" name="due" value="${esc(x.due || "")}"></label>
+  <label>Status<select name="status">${PSTAT.map(([k, n]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+  <label>What it is about<textarea name="brief" maxlength="2000">${esc(x.brief)}</textarea></label>
+  <div class="err" id="pje"></div>
+  <div class="row2"><button class="btn pri" type="submit">Save</button>${p ? `<button class="btn bad" type="button" id="pjd">Delete project</button>` : ""}</div></form>`);
+  $("#pjf").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try {
+      const r = await api(p ? `/api/admin/projects/${encodeURIComponent(p.id)}` : "/api/admin/projects", { method: p ? "PUT" : "POST", body: { name: f.name.value, client: f.client.value, due: f.due.value || null, status: f.status.value, brief: f.brief.value } });
+      closeD(); S.projId = r.project.id; renderProjects(); toast("Saved");
+    } catch (er) { $("#pje").textContent = er.message; }
+  };
+  const d = $("#pjd"); if (d) d.onclick = async () => {
+    if (!confirm("Delete this project with all its requests and comments? This cannot be undone.")) return;
+    try { await api(`/api/admin/projects/${encodeURIComponent(p.id)}`, { method: "DELETE" }); closeD(); S.projId = null; renderProjects(); } catch (er) { $("#pje").textContent = er.message; }
+  };
+}
+
+const person = (m) => (m ? `<span class="av" title="${esc(m.name)}">${esc(initials(m.name))}</span>` : `<span class="av none" title="Nobody yet">?</span>`);
+function commentHtml(c) {
+  const mine = S.user && (c.user_id === S.user.id || canManageTeam());
+  return `<div class="cm"><span class="av">${esc(initials(c.user_name))}</span><div class="cbody"><div class="sub"><b>${esc(c.user_name || "Former member")}</b> · ${esc(when(c.created_at))}${mine ? ` <button class="lnk" data-cdel="${esc(c.id)}">Delete</button>` : ""}</div><div class="ct">${esc(c.body)}</div></div></div>`;
+}
+
+async function renderProject() {
+  const main = $("#main"), id = S.projId, manage = canManageTeam();
+  if (!S.proj || S.proj.project.id !== id) main.innerHTML = `<p class="sub">Loading...</p>`;
+  let d;
+  try { d = await api(`/api/admin/projects/${encodeURIComponent(id)}`); } catch (e) { S.projId = null; S.proj = null; toast(e.message); return renderProjects(); }
+  if (S.view !== "projects" || S.projId !== id) return;
+  S.proj = d;
+  if (manage && !S.team) { try { S.team = (await api("/api/admin/users")).users; } catch { S.team = []; } }
+  const { project: p, members, requests, comments } = d;
+  const byId = Object.fromEntries(members.map((m) => [m.id, m]));
+  const addable = manage ? (S.team || []).filter((t) => t.active && !byId[t.id]) : [];
+  const done = requests.filter((r) => r.status === "done").length;
+  const order = { done: 0, active: 1, blocked: 2, open: 3 };
+  const segs = [...requests].sort((a, b) => order[a.status] - order[b.status]);
+  const col = ([k, n]) => {
+    const list = requests.filter((r) => r.status === k);
+    return `<div class="col st-${k}"><div class="colh"><b>${esc(n)}</b><span class="sub">${list.length}</span></div>
+      ${list.map((r) => `<div class="bc ${isLate(r) ? "lt" : ""}"><button class="bt" data-r="${esc(r.id)}">${esc(r.title)}</button>
+        <div class="bm">${person(byId[r.assignee_id])}<span class="sub ${isLate(r) ? "late" : ""}">${r.due ? esc(lab(r.due)) : "No date"}</span>
+        <select class="rs" data-rs="${esc(r.id)}" aria-label="Move to">${RSTAT.map(([sk, sn]) => `<option value="${sk}" ${r.status === sk ? "selected" : ""}>${sn}</option>`).join("")}</select></div></div>`).join("") || `<div class="colx">Nothing here</div>`}</div>`;
+  };
+  main.innerHTML = `<div class="pj">
+  <button class="lnk back" id="pjBack">Back to all projects</button>
+  <header class="phead"><div class="pht"><div class="sub">${p.client ? esc(p.client) : "Project"} · ${esc(plabel(p.status))}${p.due ? " · due " + esc(lab(p.due)) : ""}</div>
+    <h2>${esc(p.name)}</h2>${p.brief ? `<p class="brief">${esc(p.brief)}</p>` : ""}</div>${manage ? `<button class="btn sm" id="pjEdit">Edit project</button>` : ""}</header>
+  <div class="strip"><span class="rail big ${requests.length ? "" : "empty"}">${segs.map((r) => `<i class="sg-${r.status === "open" ? "todo" : r.status}" title="${esc(r.title)}: ${esc(rlabel(r.status))}"></i>`).join("")}</span><span class="sub">${done} of ${requests.length} requests done</span></div>
+  <div class="who2"><span class="lbl">On this project</span>
+    ${members.map((m) => `<span class="pchip">${person(m)}<span>${esc(m.name)}</span>${manage ? `<button class="rmx" data-rm="${esc(m.id)}" aria-label="Remove ${esc(m.name)} from this project" title="Remove from project">×</button>` : ""}</span>`).join("")}
+    ${manage ? (addable.length ? `<form class="inl2" id="memForm"><select name="u" aria-label="Add a person">${addable.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select><button class="btn sm" type="submit">Add person</button></form>` : `<span class="sub">Everyone on your team is here. Add people on the Security tab.</span>`) : ""}
+    <span class="err" id="memErr"></span></div>
+  <form class="addreq" id="reqForm"><input name="title" placeholder="New request: what needs doing?" maxlength="200" required aria-label="New request">
+    <select name="assignee" aria-label="Who is doing it"><option value="">Nobody yet</option>${members.map((m) => `<option value="${esc(m.id)}" ${S.user && m.id === S.user.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
+    <input name="due" type="date" aria-label="Due date"><button class="btn pri" type="submit">Add request</button></form><div class="err" id="reqErr"></div>
+  <div class="board">${RSTAT.map(col).join("")}</div>
+  <section class="panel"><div class="tlh"><div><h2>Schedule</h2><div class="sub">Each bar starts when a request was made and ends when it is due or finished. The blue line is today.</div></div>
+    <div class="tlw" id="tlw">${[[1, "1 day"], [7, "1 week"], [14, "2 weeks"], [30, "1 month"], [60, "2 months"]].map(([n, l]) => `<button class="${S.tl === n ? "on" : ""}" data-w="${n}">${l}</button>`).join("")}</div></div>
+    <div id="tl"></div></section>
+  <section class="panel"><h2>Discussion</h2>
+    <div class="thread" id="pjThread">${comments.filter((c) => !c.request_id).map(commentHtml).join("") || `<div class="sub">Nothing yet. Comments on a single request appear on that request.</div>`}</div>
+    <form class="cmform" id="cmForm"><textarea name="body" maxlength="2000" placeholder="Write to the team" required></textarea><button class="btn pri sm" type="submit">Post</button></form><div class="err" id="cmErr"></div></section></div>`;
+  paintTimeline();
+  $("#pjBack").onclick = () => { S.projId = null; S.proj = null; renderProjects(); };
+  const pe = $("#pjEdit"); if (pe) pe.onclick = () => openProjectForm(p);
+  const refresh = () => renderProject();
+  $("#reqForm").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; $("#reqErr").textContent = "";
+    try { await api(`/api/admin/projects/${encodeURIComponent(id)}/requests`, { method: "POST", body: { title: f.title.value, assignee_id: f.assignee.value || null, due: f.due.value || null } }); refresh(); } catch (er) { $("#reqErr").textContent = er.message; }
+  };
+  main.querySelectorAll(".board [data-r]").forEach((b) => b.onclick = () => openRequest(b.dataset.r));
+  main.querySelectorAll("[data-rs]").forEach((s) => s.onchange = async () => {
+    try { await api(`/api/admin/requests/${encodeURIComponent(s.dataset.rs)}`, { method: "PUT", body: { status: s.value } }); refresh(); } catch (er) { toast(er.message); refresh(); }
+  });
+  main.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Remove this person from the project? Their open requests go back to nobody.")) return;
+    try { await api(`/api/admin/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE" }); refresh(); } catch (er) { $("#memErr").textContent = er.message; }
+  });
+  const mf = $("#memForm"); if (mf) mf.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api(`/api/admin/projects/${encodeURIComponent(id)}/members`, { method: "POST", body: { user_id: mf.u.value } }); refresh(); } catch (er) { $("#memErr").textContent = er.message; }
+  };
+  $("#cmForm").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; $("#cmErr").textContent = "";
+    try { await api(`/api/admin/projects/${encodeURIComponent(id)}/comments`, { method: "POST", body: { body: f.body.value } }); refresh(); } catch (er) { $("#cmErr").textContent = er.message; }
+  };
+  bindCommentDeletes($("#pjThread"), refresh);
+  $("#tlw").onclick = (e) => { const b = e.target.closest("[data-w]"); if (!b) return; S.tl = Number(b.dataset.w); $("#tlw").querySelectorAll("[data-w]").forEach((x) => x.classList.toggle("on", x === b)); paintTimeline(); };
+  if (S.openReq) { const r = S.openReq; S.openReq = null; openRequest(r); }
+}
+function bindCommentDeletes(root, after) {
+  if (!root) return;
+  root.querySelectorAll("[data-cdel]").forEach((b) => b.onclick = async () => {
+    try { await api(`/api/admin/comments/${encodeURIComponent(b.dataset.cdel)}`, { method: "DELETE" }); after(); } catch (er) { toast(er.message); }
+  });
+}
+
+// A schedule: one thin bar per request, with its name written above the bar. The blue line is today.
+function paintTimeline() {
+  const box = $("#tl"); if (!box || !S.proj) return;
+  const W = S.tl || 14, t = isoToday(), start = addDays(t, -Math.floor(W / 2)), end = addDays(start, W - 1);
+  const rows = S.proj.requests.map((r) => {
+    const s = r.created_at.slice(0, 10), e0 = r.status === "done" && r.done_at ? r.done_at.slice(0, 10) : (r.due || t);
+    return { r, s, e: e0 < s ? s : e0 };
+  }).filter((x) => x.e >= start && x.s <= end);
+  const todayPct = (dayDiff(t, start) + 0.5) / W * 100;
+  const dayW = 100 / W;
+  box.innerHTML = `<div class="sch"><div class="schax"><span>${esc(lab(start))}</span><span>${esc(lab(end))}</span></div>
+  <div class="schbody" style="--dw:${dayW}%"><i class="today" style="left:${todayPct}%"><b>Today</b></i>${rows.length ? rows.map(({ r, s, e }) => {
+    const l = Math.max(0, dayDiff(s < start ? start : s, start) / W * 100), rt = Math.min(100, (dayDiff(e > end ? end : e, start) + 1) / W * 100), w = Math.max(rt - l, 1.2);
+    const right = l > 55;
+    return `<button class="sr st-${esc(r.status)} ${isLate(r) ? "lt" : ""}" data-r="${esc(r.id)}" title="${esc(r.title)}: ${esc(rlabel(r.status))}"><span class="sl" style="${right ? `right:${(100 - rt).toFixed(2)}%;text-align:right` : `left:${l.toFixed(2)}%`}">${esc(r.title)}</span><i class="sb" style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%"></i></button>`;
+  }).join("") : `<div class="sub" style="padding:14px 4px">No requests fall in this window.</div>`}</div></div>`;
+  box.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => openRequest(b.dataset.r));
+}
+
+function openRequest(rid) {
+  const d = S.proj, r = d && d.requests.find((x) => x.id === rid); if (!r) return;
+  const me = S.user, manage = canManageTeam(), involved = manage || r.created_by === me.id || r.assignee_id === me.id;
+  const claim = !involved && r.assignee_id === null;
+  const lock = involved ? "" : "disabled";
+  drawer(`<h2>Request</h2><form class="form" id="rqf">
+  <label>What needs doing<input name="title" value="${esc(r.title)}" maxlength="200" required ${lock}></label>
+  <label>Details<textarea name="detail" maxlength="2000" ${lock}>${esc(r.detail)}</textarea></label>
+  <div class="two"><label>Status<select name="status">${RSTAT.map(([k, n]) => `<option value="${k}" ${r.status === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+  <label>Due<input type="date" name="due" value="${esc(r.due || "")}" ${lock}></label></div>
+  <label>Who is doing it<select name="assignee" ${lock}><option value="">Nobody yet</option>${d.members.map((m) => `<option value="${esc(m.id)}" ${r.assignee_id === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>
+  ${!involved ? `<div class="sub">${claim ? "Nobody has this yet. You can take it, or change its status." : "You can change its status and comment. The person who made it or is doing it edits the rest."}</div>` : ""}
+  <div class="err" id="rqe"></div>
+  <div class="row2"><button class="btn pri" type="submit">Save</button>${claim ? `<button class="btn" type="button" id="rqTake">Take this</button>` : ""}${manage || r.created_by === me.id ? `<button class="btn bad" type="button" id="rqDel">Delete</button>` : ""}</div></form>
+  <h2 style="margin-top:22px">Discussion</h2><div class="thread" id="rqThread"></div>
+  <form class="cmform" id="rqCm"><textarea name="body" maxlength="2000" placeholder="Comment on this request" required></textarea><button class="btn pri sm" type="submit">Post</button></form><div class="err" id="rqCe"></div>`);
+  const paint = () => { const list = S.proj.comments.filter((c) => c.request_id === rid); $("#rqThread").innerHTML = list.map(commentHtml).join("") || `<div class="sub">No comments yet.</div>`; bindCommentDeletes($("#rqThread"), async () => { await reloadProj(); paint(); }); };
+  const reloadProj = async () => { S.proj = await api(`/api/admin/projects/${encodeURIComponent(S.projId)}`); };
+  paint();
+  const put = async (body) => { await api(`/api/admin/requests/${encodeURIComponent(rid)}`, { method: "PUT", body }); closeD(); renderProject(); };
+  $("#rqf").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; $("#rqe").textContent = "";
+    try { await put(involved ? { title: f.title.value, detail: f.detail.value, status: f.status.value, due: f.due.value || null, assignee_id: f.assignee.value || null } : { status: f.status.value }); } catch (er) { $("#rqe").textContent = er.message; }
+  };
+  const tk = $("#rqTake"); if (tk) tk.onclick = async () => { try { await put({ assignee_id: me.id, status: $("#rqf").status.value }); } catch (er) { $("#rqe").textContent = er.message; } };
+  const dl = $("#rqDel"); if (dl) dl.onclick = async () => {
+    if (!confirm("Delete this request and its comments?")) return;
+    try { await api(`/api/admin/requests/${encodeURIComponent(rid)}`, { method: "DELETE" }); closeD(); renderProject(); } catch (er) { $("#rqe").textContent = er.message; }
+  };
+  $("#rqCm").onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; $("#rqCe").textContent = "";
+    try { await api(`/api/admin/projects/${encodeURIComponent(S.projId)}/comments`, { method: "POST", body: { body: f.body.value, request_id: rid } }); f.body.value = ""; await reloadProj(); paint(); } catch (er) { $("#rqCe").textContent = er.message; }
+  };
+}
+
+// "Up next" at the top of Today: your own open request, then up to two nudges in a row beneath it.
+function workCard(nx) {
+  if (!nx || (!nx.next && !nx.suggestions.length)) return "";
+  const n = nx.next, kinds = { pick_up: "Nobody has this yet", follow_up: "Blocked, needs a check-in" };
+  const main = n ? `<section class="upnext"><div class="unk"><i class="dot st-${esc(n.status)}"></i>Up next · ${esc(rlabel(n.status))}</div>
+      <h2>${esc(n.title)}</h2><div class="sub">${esc(n.project_name)}${n.project_client ? " for " + esc(n.project_client) : ""}</div>
+      ${n.detail ? `<p class="brief">${esc(n.detail.length > 220 ? n.detail.slice(0, 220) + "..." : n.detail)}</p>` : ""}
+      <div class="unf"><button class="btn pri" data-work="${esc(n.project_id)}|${esc(n.id)}">Open this request</button><span class="sub ${n.due && n.due < isoToday() ? "late" : ""}">${n.due ? "Due " + esc(lab(n.due)) : "No due date"}${nx.mine > 1 ? ` · ${nx.mine - 1} more waiting for you` : ""}</span></div></section>`
+    : `<section class="upnext idle"><div class="unk">Up next</div><h2>Nothing is waiting for you</h2><div class="sub">Take a request from the list below, or add one in a project.</div></section>`;
+  const nudges = nx.suggestions.length ? `<div class="nudges">${nx.suggestions.map((s) => `<button class="nudge" data-work="${esc(s.request.project_id)}|${esc(s.request.id)}"><span class="sub">${esc(kinds[s.kind])}</span><b>${esc(s.request.title)}</b><span class="sub">${esc(s.request.project_name)}</span></button>`).join("")}</div>` : "";
+  return main + nudges;
 }
 
 /* ---------- goals and tasks ---------- */

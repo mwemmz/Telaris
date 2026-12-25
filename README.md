@@ -72,6 +72,21 @@ Team members: owner and admins add people in Hub > Security > Team. Everything p
   What it reads is sent to xAI to produce an answer. Keep that in mind before putting private notes in leads. Each person can ask 30 questions per 15 minutes.
 - To test the assistant locally without a real key: `npx wrangler dev --port 8787 --local --var XAI_API_KEY:test-key-123456 --var XAI_BASE_URL:http://127.0.0.1:8799`, then `npm test`. The tests start their own fake provider.
 
+## Projects: working on client work together
+
+The **Projects** tab is for work you do with other people.
+
+- The owner or an admin creates a project (a client, a short brief, a due date) and chooses who is in it.
+- Everyone in a project can add **requests** (the pieces of work), assign them to people in the project, move them from To do to In progress, Blocked or Done, and comment.
+- An editor only sees the projects they are in. A project they are not in answers "not found", the same as if it did not exist.
+- The person who made a request, and whoever it is assigned to, can edit all of it. Anyone else in the project can change its status, comment, or take it when nobody has it.
+- Removing someone from a project hands their open requests back to nobody, so nothing stays assigned to a person who cannot see it.
+- **Today** starts with "Work on this next": your own open request (in progress first, then the soonest due), plus a nudge to pick up an unassigned request or follow up on a blocked one.
+- Each project page has a timeline. Every bar runs from when a request was made to when it is due or finished, with today in the middle.
+- Adding people, removing people and every change to a project, request or comment is in the Security audit trail. The text of a comment is never copied there.
+
+If you update an existing deployment, run `migrations/0006_projects.sql` once in the D1 console (Storage and databases, D1, telaris_hub, Console). New databases get it from `schema.sql`.
+
 ## Forgot a password
 
 - **Team member:** the owner or an admin opens Security > Team, picks the person and sets a temporary password. They must change it on first login.
