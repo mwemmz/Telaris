@@ -6,6 +6,8 @@ const LEAD_STAGES = ["Lead", "Researched", "Drafted", "Sent", "Replied", "Meetin
 const POST_STATUS = ["Idea", "Designed", "Scheduled", "Posted"];
 const DEFAULT_BASE = "https://api.x.ai/v1";
 const DEFAULT_MODEL = "grok-4";
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 const MAX_ROUNDS = 4;            // tool rounds per question
 const RESULT_CHARS = 6000;       // what one tool may send back to the model
 const ASK_LIMIT = 30;            // questions per user per 15 minutes
@@ -71,20 +73,31 @@ async function runTool(env, u, name, args) {
   return text.length > RESULT_CHARS ? text.slice(0, RESULT_CHARS) + ' ...[cut: ask for fewer rows]' : text;
 }
 
+// Which AI service to use. Groq wins if its key is set; otherwise xAI. Both speak the same chat format.
+const keyOk = (k) => typeof k === "string" && k.length > 8;
+function provider(env) {
+  if (keyOk(env.GROQ_API_KEY)) return { name: "Groq", keyName: "GROQ_API_KEY", modelName: "GROQ_MODEL", key: env.GROQ_API_KEY, base: (typeof env.GROQ_BASE_URL === "string" && env.GROQ_BASE_URL) || GROQ_BASE, model: env.GROQ_MODEL || GROQ_MODEL };
+  if (keyOk(env.XAI_API_KEY)) return { name: "xAI", keyName: "XAI_API_KEY", modelName: "XAI_MODEL", key: env.XAI_API_KEY, base: (typeof env.XAI_BASE_URL === "string" && env.XAI_BASE_URL) || DEFAULT_BASE, model: env.XAI_MODEL || DEFAULT_MODEL };
+  return null;
+}
+
 async function callModel(env, body) {
-  const base = (typeof env.XAI_BASE_URL === "string" && env.XAI_BASE_URL) || DEFAULT_BASE;
+  const p = provider(env);
+  if (!p) return { error: off() };
+  // Reasoning models spend part of the limit on thinking, so keep thinking short and the limit roomy.
+  const extra = /gpt-oss/.test(p.model) ? { reasoning_effort: "low", max_tokens: 1500 } : { max_tokens: 900 };
   let r;
   try {
-    r = await fetch(base + "/chat/completions", {
+    r = await fetch(p.base + "/chat/completions", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer " + env.XAI_API_KEY },
-      body: JSON.stringify({ model: env.XAI_MODEL || DEFAULT_MODEL, temperature: 0.3, max_tokens: 900, ...body }),
+      headers: { "content-type": "application/json", authorization: "Bearer " + p.key },
+      body: JSON.stringify({ model: p.model, temperature: 0.3, ...extra, ...body }),
       signal: AbortSignal.timeout(25000),
     });
   } catch { return { error: fail(504, "The assistant took too long to answer. Try again.") }; }
   if (!r.ok) {
-    console.error("xai", r.status);
-    return { error: fail(502, `The AI provider refused the request (status ${r.status}). Check the XAI_API_KEY and XAI_MODEL settings.`) };
+    console.error("ai", p.name, r.status);
+    return { error: fail(502, `${p.name} refused the request (status ${r.status}). Check the ${p.keyName} and ${p.modelName} settings.`) };
   }
   let data; try { data = await r.json(); } catch { return { error: fail(502, "The AI provider sent a reply that could not be read.") }; }
   const msg = data && data.choices && data.choices[0] && data.choices[0].message;
@@ -92,9 +105,8 @@ async function callModel(env, body) {
   return { msg };
 }
 
-const off = () => fail(503, "The assistant is switched off. Add the XAI_API_KEY secret to the Worker (see the README).");
-const ready = (env) => typeof env.XAI_API_KEY === "string" && env.XAI_API_KEY.length > 8;
-export const chatEnabled = ready;
+const off = () => fail(503, "The assistant is switched off. Add the GROQ_API_KEY secret to the Worker (see the README).");
+export const chatEnabled = (env) => provider(env) !== null;
 
 async function throttle(env, req, u) {
   const key = "chat:" + u.id;
@@ -105,7 +117,7 @@ async function throttle(env, req, u) {
 
 export async function chat(req, env, u) {
   if (!canManage(u)) return fail(403, "You do not have access to this.");
-  if (!ready(env)) return off();
+  if (!chatEnabled(env)) return off();
   const b = await readJson(req, 40 * 1024);
   if (!b || !Array.isArray(b.messages)) return fail(400, "Invalid request.");
   const history = b.messages.slice(-10).filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
@@ -146,7 +158,7 @@ Be brief and practical. Prefer short lists. Money is in kwacha (K).`,
 // Suggests 4 to 8 small tasks for a goal. Nothing is saved: the manager reads them and chooses.
 export async function breakDown(req, env, u) {
   if (!canManage(u)) return fail(403, "You do not have access to this.");
-  if (!ready(env)) return off();
+  if (!chatEnabled(env)) return off();
   const b = await readJson(req, 10 * 1024);
   if (!b) return fail(400, "Invalid request.");
   const g = typeof b.goal_id === "string" ? await env.DB.prepare("SELECT title, why, target, due FROM goals WHERE id = ? AND workspace_id = ?").bind(b.goal_id, u.workspace_id).first() : null;

@@ -884,7 +884,7 @@ function openGoal(id) {
 function renderAssistant() {
   const main = $("#main");
   if (!canManageTeam()) { main.innerHTML = `<section class="panel"><h2>Assistant</h2><p class="sub">The assistant is for owners and admins.</p></section>`; return; }
-  if (!S.assistant) { main.innerHTML = `<section class="panel"><h2>Assistant is switched off</h2><p class="sub">Add your xAI key as a secret named <b>XAI_API_KEY</b> on the Worker in Cloudflare (Settings, Variables and Secrets), then reload. Optionally add <b>XAI_MODEL</b> to choose the model.</p></section>`; return; }
+  if (!S.assistant) { main.innerHTML = `<section class="panel"><h2>Assistant is switched off</h2><p class="sub">Add your Groq key as a secret named <b>GROQ_API_KEY</b> on the Worker in Cloudflare (Settings, Variables and Secrets), then reload. Optionally add <b>GROQ_MODEL</b> to choose the model. An xAI key also works, as <b>XAI_API_KEY</b>.</p></section>`; return; }
   main.innerHTML = `<section class="panel chat"><div class="msgs" id="msgs"></div><form class="form" id="cf"><textarea name="q" placeholder="Ask about your leads, posts, enquiries or goals" maxlength="2000" rows="2"></textarea><div class="row2"><button class="btn pri" type="submit" id="cs">Ask</button><button class="btn sm" type="button" id="cc">Clear</button></div></form>
   <p class="sub">It can read your leads, posts, enquiries and goals. It cannot change anything. What it reads is sent to xAI to answer you, and visitor contact details are never included.</p></section>`;
   const paint = () => {
