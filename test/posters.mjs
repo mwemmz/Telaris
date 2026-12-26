@@ -1,4 +1,4 @@
-// One-click import of the six Telaris posters into the Library. Run after smoke, team and channels on the same dev server.
+// One-click import of the nine Telaris posters into the Library. Run after smoke, team and channels on the same dev server.
 import fs from "node:fs";
 const base = process.env.BASE || "http://localhost:8787";
 const PASS = process.env.A_PASS || "a-new-long-password-1";
@@ -17,7 +17,7 @@ async function login(email, password) {
 }
 const owner = await login("owner@telaris.test", PASS);
 const eva = await login("eva@telaris.test", "eva-own-password-12");
-const POSTERS = { "p_onestudio.jpg": "One studio. Every digital need.", "p_websitesfound.jpg": "Websites that get you found.", "p_brand.jpg": "A brand people remember.", "p_social.jpg": "Content that gets noticed.", "p_systems.jpg": "Systems built around your business.", "p_automation.jpg": "Let the work run itself." };
+const POSTERS = { "p_onestudio.jpg": "One studio. Every digital need.", "p_websitesfound.jpg": "Websites that get you found.", "p_brand.jpg": "A brand people remember.", "p_social.jpg": "Content that gets noticed.", "p_systems.jpg": "Systems built around your business.", "p_automation.jpg": "Let the work run itself.", "p_needwebsite.jpg": "No website, no customers.", "p_stopscroll.jpg": "Posters that stop the scroll.", "p_bakery.jpg": "Concept: a website for a bakery" };
 
 console.log("poster import: who may do it");
 let r = await call(null, A + "/library/posters"); ok(r.s === 401, "status needs login");
@@ -30,13 +30,13 @@ r = await call(owner, A + "/library/posters", { method: "PUT" }); ok(r.s >= 400,
 r = await call(owner, A + "/posts"); if (!r.body.posts.some((p) => p.hook === POSTERS["p_brand.jpg"])) await call(owner, A + "/posts/seed", { method: "POST" });
 r = await call(owner, A + "/posts");
 const find = (hook) => r.body.posts.find((p) => p.hook === hook);
-ok(Object.values(POSTERS).every((h) => find(h) && !find(h).asset_id), "the six starter posts exist and have no image yet");
+ok(Object.values(POSTERS).every((h) => find(h) && !find(h).asset_id), "the nine starter posts exist and have no image yet");
 
 console.log("poster import: first run");
 r = await call(owner, A + "/library/posters");
-ok(r.s === 200 && r.body.total === 6 && r.body.in_library === 0 && r.body.posts_without_image === 6 && r.body.pending === true, "status says six posters and six posts are waiting");
+ok(r.s === 200 && r.body.total === 9 && r.body.in_library === 0 && r.body.posts_without_image === 9 && r.body.pending === true, "status says nine posters and nine posts are waiting");
 r = await call(owner, A + "/library/posters", { method: "POST" });
-ok(r.s === 200 && r.body.added === 6 && r.body.linked === 6 && r.body.skipped.length === 0, "owner imports: 6 added, 6 linked, nothing skipped");
+ok(r.s === 200 && r.body.added === 9 && r.body.linked === 9 && r.body.skipped.length === 0, "owner imports: 9 added, 9 linked, nothing skipped");
 const assets = (await call(owner, A + "/assets")).body.assets;
 for (const [file, hook] of Object.entries(POSTERS)) {
   const a = assets.find((x) => x.name === file);
@@ -47,14 +47,14 @@ for (const [file, hook] of Object.entries(POSTERS)) {
   ok(posts.find((p) => p.hook === hook).asset_id === a.id, `${file} is on the post "${hook}"`);
 }
 let posts = (await call(owner, A + "/posts")).body.posts;
-ok(posts.find((p) => p.hook === "No website, no customers.").asset_id === null, "a post with no matching poster is left without an image");
-r = await call(owner, A + "/library/posters"); ok(r.body.pending === false && r.body.in_library === 6 && r.body.posts_without_image === 0, "status now says nothing is pending");
-r = await call(owner, A + "/audit"); ok(r.body.audit.some((x) => x.action === "asset.import_posters" && x.detail === "6 added, 6 linked"), "the import is in the activity record");
+ok(posts.filter((p) => !Object.values(POSTERS).includes(p.hook)).every((p) => !p.asset_id), "posts with no matching poster are left without an image");
+r = await call(owner, A + "/library/posters"); ok(r.body.pending === false && r.body.in_library === 9 && r.body.posts_without_image === 0, "status now says nothing is pending");
+r = await call(owner, A + "/audit"); ok(r.body.audit.some((x) => x.action === "asset.import_posters" && x.detail === "9 added, 9 linked"), "the import is in the activity record");
 
 console.log("poster import: running it again");
 r = await call(owner, A + "/library/posters", { method: "POST" });
 ok(r.s === 200 && r.body.added === 0 && r.body.linked === 0, "a second run adds and links nothing");
-ok((await call(owner, A + "/assets")).body.assets.filter((x) => /^p_.*\.jpg$/.test(x.name)).length === 6, "still exactly six poster files in the Library");
+ok((await call(owner, A + "/assets")).body.assets.filter((x) => /^p_.*\.jpg$/.test(x.name)).length === 9, "still exactly nine poster files in the Library");
 
 console.log("poster import: never overwrites a person's choice");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64");

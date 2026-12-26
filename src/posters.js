@@ -1,4 +1,4 @@
-// The six Telaris posters that ship with the site (public/img). One click copies them into the Library
+// The Telaris posters that ship with the site (public/img). One click copies them into the Library
 // and puts each on the starter post it belongs to. Nothing here comes from the request, so there is no
 // file name or path for a caller to influence.
 import { json, fail, uid, audit } from "./util.js";
@@ -10,6 +10,9 @@ export const POSTERS = [
   ["p_social.jpg", "Content that gets noticed."],
   ["p_systems.jpg", "Systems built around your business."],
   ["p_automation.jpg", "Let the work run itself."],
+  ["p_needwebsite.jpg", "No website, no customers."],
+  ["p_stopscroll.jpg", "Posters that stop the scroll."],
+  ["p_bakery.jpg", "Concept: a website for a bakery"],
 ];
 const MAX_POSTER = 5 * 1024 * 1024;
 const canManage = (u) => u.role === "owner" || u.role === "admin";

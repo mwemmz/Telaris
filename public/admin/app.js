@@ -172,7 +172,7 @@ function render() {
 const statusOf = (p) => p.status;
 const CAPTION_TABS = [["caption", "Facebook and Instagram"], ["caption_linkedin", "LinkedIn"], ["caption_tiktok", "TikTok"]];
 
-/* ---------- the six Telaris posters that ship with the site ---------- */
+/* ---------- the ready-made Telaris posters that ship with the site ---------- */
 function posterBanner() {
   const k = S.posterKit;
   if (!k || !k.pending) return "";
