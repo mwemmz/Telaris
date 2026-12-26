@@ -279,3 +279,11 @@ html[data-density=compact] .stat{padding:9px 11px}
 /* poster import banner */
 .kit{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--lime);border-radius:12px;padding:12px 16px;margin-bottom:14px}
 .kit div{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 280px}
+
+/* Write with AI, inside the post drawer */
+.ai{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-top:6px}
+.ai-out{width:100%;display:flex;flex-direction:column;gap:6px}
+.ai-out:empty{display:none}
+.ai-opt{text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;width:100%}
+.ai-opt:hover,.ai-opt:focus-visible{border-color:var(--ring)}
+.ai-cap{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5;max-height:240px;overflow:auto}

@@ -274,12 +274,14 @@ function openPost(id, date) {
     <div class="two"><label>Pillar<select name="pillar">${PILLARS.map((s) => `<option ${p.pillar === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
       <label>Format<input name="format" list="fmts" value="${esc(p.format)}" maxlength="60"></label><datalist id="fmts">${FORMATS.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
     <label>Headline on the post<input name="hook" value="${esc(p.hook)}" maxlength="200" required></label>
+    ${S.assistant ? `<div class="ai"><button type="button" class="btn sm" id="aiH">Suggest headlines</button><div id="aiHo" class="ai-out"></div></div>` : ""}
     <div><div class="lbl" style="margin-bottom:6px">Caption for</div>
       <div class="chips" id="ct">${CAPTION_TABS.map(([k, n]) => `<button type="button" class="chip ${k === "caption" ? "on" : ""}" data-t="${k}">${n}</button>`).join("")}</div>
       <textarea name="caption" data-c="caption" maxlength="4000">${esc(p.caption)}</textarea>
       <textarea name="caption_linkedin" data-c="caption_linkedin" maxlength="3000" hidden>${esc(p.caption_linkedin)}</textarea>
       <textarea name="caption_tiktok" data-c="caption_tiktok" maxlength="2200" hidden>${esc(p.caption_tiktok)}</textarea>
-      <div class="sub" id="ctHint"></div></div>
+      <div class="sub" id="ctHint"></div>
+      ${S.assistant ? `<div class="ai"><button type="button" class="btn sm" id="aiC">Write this caption</button><div id="aiCo" class="ai-out"></div></div>` : ""}</div>
     <label id="liAsBox">LinkedIn account<select name="linkedin_as">${LINKEDIN_AS.map(([k, n]) => `<option value="${k}" ${p.linkedin_as === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
     <label>Call to action<input name="cta" value="${esc(p.cta)}" maxlength="300"></label>
     <label>Visual notes<input name="visual" value="${esc(p.visual)}" maxlength="500"></label>
@@ -320,6 +322,23 @@ function openPost(id, date) {
   $("#ct").onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { tab = b.dataset.t; showTab(); } };
   $("#pf").addEventListener("input", () => showTab());
   showTab();
+  // "Write with AI": suggestions only. Nothing changes until a suggestion is clicked.
+  const ask = async (btn, out, body, show) => {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = "Thinking..."; out.innerHTML = "";
+    try { const f = $("#pf"); show(await api("/api/admin/ai/post-copy", { method: "POST", body: { headline: f.hook.value, format: f.format.value, pillar: f.pillar.value, visual: f.visual.value, caption: f[tab].value, ...body } })); }
+    catch (er) { out.innerHTML = `<p class="sub">${esc(er.message)}</p>`; }
+    finally { btn.disabled = false; btn.textContent = label; }
+  };
+  const aiH = $("#aiH"); if (aiH) aiH.onclick = () => ask(aiH, $("#aiHo"), { want: "headlines" }, (r) => {
+    $("#aiHo").innerHTML = `<p class="sub">Click one to use it.</p>` + r.headlines.map((h, i) => `<button type="button" class="ai-opt" data-i="${i}">${esc(h)}</button>`).join("");
+    $("#aiHo").querySelectorAll("[data-i]").forEach((b) => b.onclick = () => { $("#pf").hook.value = r.headlines[+b.dataset.i]; $("#aiHo").innerHTML = ""; });
+  });
+  const aiC = $("#aiC"); if (aiC) aiC.onclick = () => ask(aiC, $("#aiCo"), { want: "caption", channel: tab }, (r) => {
+    const has = $("#pf")[tab].value.trim();
+    $("#aiCo").innerHTML = `<div class="ai-cap">${esc(r.caption).replace(/\n/g, "<br>")}</div><div class="row2"><button type="button" class="btn sm pri" id="aiUse">${has ? "Replace the caption with this" : "Use this caption"}</button><button type="button" class="btn sm" id="aiNo">Dismiss</button></div><p class="sub">Read it before you post. Check any claim, number or contact detail.</p>`;
+    $("#aiUse").onclick = () => { const t = $("#pf")[tab]; t.value = r.caption; t.dispatchEvent(new Event("input", { bubbles: true })); $("#aiCo").innerHTML = ""; };
+    $("#aiNo").onclick = () => { $("#aiCo").innerHTML = ""; };
+  });
   $("#cp").onclick = async () => { const d = read(); const text = d[tab] || d.caption; const t = text + (d.cta && tab === "caption" ? "\n\n" + d.cta : ""); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Copy not allowed here"); } };
   const dl = $("#dl"); if (dl) dl.onclick = async () => { if (!confirm("Delete this post?")) return; await api(`/api/admin/posts/${encodeURIComponent(id)}`, { method: "DELETE" }); S.posts = S.posts.filter((x) => x.id !== id); closeD(); render(); };
 }

@@ -501,6 +501,7 @@ export default {
       m = a.match(new RegExp("^/comments/" + ID + "$"));
       if (m && method === "DELETE") return projects.deleteComment(req, env, u, m[1]);
       if (a === "/ai/breakdown" && method === "POST") return chat.breakDown(req, env, u);
+      if (a === "/ai/post-copy" && method === "POST") return chat.postCopy(req, env, u);
       if (a === "/chat" && method === "POST") return chat.chat(req, env, u);
 
       /* the website editor */
